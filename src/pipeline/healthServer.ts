@@ -23,6 +23,9 @@ export function startPipelineHealthServer(getDiscovery: () => DiscoveryStats): v
             const body = {
                 ok: true,
                 service: 'trader-pipeline',
+                profile: PIPELINE.PROFILE,
+                minPositionUsd: PIPELINE.MIN_POSITION_USD,
+                curatedListId: CURATED_LIST_ID,
                 discovery,
                 curatedCount: curated?.addresses?.length ?? status?.curatedCount ?? 0,
                 lastEvalAt: status?.lastEvalAt,

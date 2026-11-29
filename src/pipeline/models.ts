@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { curatedListId } from './config';
 
 export type EvaluationSnapshot = {
     evaluatedAt: Date;
@@ -118,7 +119,8 @@ export const CuratedTraderList =
     mongoose.models.CuratedTraderList ||
     mongoose.model<CuratedTraderListDocument>('CuratedTraderList', curatedSchema);
 
-export const CURATED_LIST_ID = 'crypto_5m_top';
+/** Profile-aware curated list document id (`cs2_esports_top` on main). */
+export const CURATED_LIST_ID = curatedListId();
 
 export interface PipelineStatusDocument extends Document {
     _id: string;

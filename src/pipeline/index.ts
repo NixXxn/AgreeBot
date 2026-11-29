@@ -1,5 +1,5 @@
 /**
- * Crypto 5m trader discovery + maintenance worker.
+ * Trader discovery + maintenance worker (main: CS2 esports, min $30 position).
  *
  * Runs as a SEPARATE Node process from the copy bot so Gravia WS/REST
  * evaluation never shares the bot event loop or order path.
@@ -83,8 +83,9 @@ async function main(): Promise<void> {
     process.on('SIGINT', () => void shutdown('SIGINT'));
 
     console.log(
-        `[pipeline] running | list=${PIPELINE.LIST_SIZE} minRoi=${PIPELINE.MIN_ROI} minWR=${PIPELINE.MIN_WIN_RATE} ` +
-            `≥${PIPELINE.MIN_TRADES_PER_DAY} trades/day ≥${PIPELINE.MIN_ACTIVE_DAYS_PER_WEEK} days/week ` +
+        `[pipeline] running | profile=${PIPELINE.PROFILE} list=${PIPELINE.LIST_SIZE} ` +
+            `minRoi=${PIPELINE.MIN_ROI} minWR=${PIPELINE.MIN_WIN_RATE} minPos=$${PIPELINE.MIN_POSITION_USD} ` +
+            `≥${PIPELINE.MIN_TRADES_PER_DAY} trades/day ≥${PIPELINE.MIN_ACTIVE_DAYS_PER_WEEK} days ` +
             `autoApply=${PIPELINE.AUTO_APPLY} rate=${PIPELINE.RATE_LIMIT_PER_MIN}/min`
     );
 }

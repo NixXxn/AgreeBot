@@ -1,6 +1,7 @@
 import WebSocket from 'ws';
 import { PIPELINE } from './config';
 import { getCurrentCryptoMarket, type CurrentMarket } from './graviaClient';
+import { fetchCs2Markets } from './gammaMarkets';
 import { CandidateTrader } from './models';
 
 type TradeFrame = {
@@ -16,12 +17,19 @@ export type DiscoveryStats = {
     marketsTracked: number;
     tradesSeen: number;
     candidatesTouched: number;
+    profile: string;
     lastMarketRefreshAt?: Date;
     lastError?: string;
 };
 
+type TrackedMarket = {
+    condition_id: string;
+    slug: string;
+    label: string;
+};
+
 /**
- * Live Gravia transaction stream filtered to current crypto 5m condition IDs.
+ * Live Gravia transaction stream filtered to current profile market condition IDs.
  * Discovery only — never blocks the copy-trading bot process.
  *
  * Uses the `ws` package (Node 20 Alpine has no global WebSocket).
@@ -31,7 +39,7 @@ export class DiscoveryStream {
     private stopped = false;
     private reconnectAttempt = 0;
     private marketRefreshTimer: NodeJS.Timeout | null = null;
-    private markets = new Map<string, CurrentMarket>();
+    private markets = new Map<string, TrackedMarket>();
     private pendingCandidateWrites = new Map<
         string,
         { lastSeenAt: Date; delta: number }
@@ -43,6 +51,7 @@ export class DiscoveryStream {
         marketsTracked: 0,
         tradesSeen: 0,
         candidatesTouched: 0,
+        profile: PIPELINE.PROFILE,
     };
 
     async start(): Promise<void> {
@@ -139,27 +148,63 @@ export class DiscoveryStream {
     }
 
     private async refreshMarkets(): Promise<void> {
-        const next = new Map<string, CurrentMarket>();
+        const next =
+            PIPELINE.PROFILE === 'cs2'
+                ? await this.refreshCs2Markets()
+                : await this.refreshCryptoMarkets();
+
+        this.markets = next;
+        this.stats.marketsTracked = next.size;
+        this.stats.profile = PIPELINE.PROFILE;
+        this.stats.lastMarketRefreshAt = new Date();
+        this.applyMarketFilter();
+        console.log(
+            `[pipeline] tracking ${next.size} ${PIPELINE.PROFILE} markets` +
+                (PIPELINE.PROFILE === 'cs2'
+                    ? ` (Gamma tag ${PIPELINE.CS2_GAMMA_TAG_ID})`
+                    : `: ${[...next.values()].map((m) => m.label).join(',')}`)
+        );
+    }
+
+    private async refreshCs2Markets(): Promise<Map<string, TrackedMarket>> {
+        const next = new Map<string, TrackedMarket>();
+        try {
+            const markets = await fetchCs2Markets();
+            for (const m of markets) {
+                next.set(m.conditionId, {
+                    condition_id: m.conditionId,
+                    slug: m.slug,
+                    label: m.slug || m.question || m.conditionId.slice(0, 10),
+                });
+            }
+        } catch (error) {
+            this.stats.lastError =
+                error instanceof Error ? error.message : String(error);
+        }
+        return next;
+    }
+
+    private async refreshCryptoMarkets(): Promise<Map<string, TrackedMarket>> {
+        const next = new Map<string, TrackedMarket>();
         for (const crypto of PIPELINE.CRYPTOS) {
             try {
-                const market = await getCurrentCryptoMarket(crypto, PIPELINE.INTERVAL);
+                const market: CurrentMarket | null = await getCurrentCryptoMarket(
+                    crypto,
+                    PIPELINE.INTERVAL
+                );
                 if (market?.condition_id) {
-                    next.set(market.condition_id.toLowerCase(), market);
+                    next.set(market.condition_id.toLowerCase(), {
+                        condition_id: market.condition_id.toLowerCase(),
+                        slug: market.slug,
+                        label: market.crypto,
+                    });
                 }
             } catch (error) {
                 this.stats.lastError =
                     error instanceof Error ? error.message : String(error);
             }
         }
-        this.markets = next;
-        this.stats.marketsTracked = next.size;
-        this.stats.lastMarketRefreshAt = new Date();
-        this.applyMarketFilter();
-        console.log(
-            `[pipeline] tracking ${next.size} crypto ${PIPELINE.INTERVAL} markets: ${[...next.values()]
-                .map((m) => m.crypto)
-                .join(',')}`
-        );
+        return next;
     }
 
     private applyMarketFilter(): void {

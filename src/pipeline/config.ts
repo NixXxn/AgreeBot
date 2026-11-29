@@ -28,10 +28,25 @@ const int = (value: string | undefined, fallback: number): number => {
     return Number.isFinite(n) ? n : fallback;
 };
 
+export type PipelineProfile = 'cs2' | 'crypto_5m';
+
+const rawProfile = stripQuotes(process.env.TRADER_PIPELINE_PROFILE || 'cs2').toLowerCase();
+const PROFILE: PipelineProfile = rawProfile === 'crypto_5m' ? 'crypto_5m' : 'cs2';
+
+/** CS2 esports is slower than 5m crypto — softer cadence defaults. */
+const defaultMinTradesPerDay = PROFILE === 'cs2' ? 2 : 10;
+const defaultMinActiveDays = PROFILE === 'cs2' ? 3 : 4;
+const defaultActivityDays = PROFILE === 'cs2' ? 14 : 7;
+
 /**
  * Pipeline-only env — does NOT import bot `ENV` (avoids wallet validation + bot coupling).
+ *
+ * Main defaults to CS2 esports (Gamma tag 100780) with a $30 minimum position size.
+ * Set TRADER_PIPELINE_PROFILE=crypto_5m for the crypto up/down 5m pipeline.
  */
 export const PIPELINE = {
+    PROFILE,
+
     MONGO_URI: stripQuotes(process.env.MONGO_URI || ''),
     GRAVIA_API: stripQuotes(process.env.GRAVIA_API || process.env.GRAVIA_API_KEY || ''),
     GRAVIA_SIGNING_SECRET: stripQuotes(process.env.GRAVIA_SIGNING_SECRET || ''),
@@ -63,15 +78,26 @@ export const PIPELINE = {
     MIN_ROI: num(process.env.TRADER_PIPELINE_MIN_ROI, 0.1),
     MIN_WIN_RATE: num(process.env.TRADER_PIPELINE_MIN_WIN_RATE, 0.55),
     MIN_VOLUME_USD: num(process.env.TRADER_PIPELINE_MIN_VOLUME_USD, 100),
+    /** Only count trades / positions at or above this notional (USD). Main CS2 default: $30. */
+    MIN_POSITION_USD: num(process.env.TRADER_PIPELINE_MIN_POSITION_USD, 30),
     /** Average trades/day over the activity lookback window. */
-    MIN_TRADES_PER_DAY: num(process.env.TRADER_PIPELINE_MIN_TRADES_PER_DAY, 10),
-    /** Distinct calendar days with ≥1 crypto-5m trade in the last 7 days. */
-    MIN_ACTIVE_DAYS_PER_WEEK: int(process.env.TRADER_PIPELINE_MIN_ACTIVE_DAYS, 4),
-    ACTIVITY_LOOKBACK_DAYS: int(process.env.TRADER_PIPELINE_ACTIVITY_DAYS, 7),
+    MIN_TRADES_PER_DAY: num(
+        process.env.TRADER_PIPELINE_MIN_TRADES_PER_DAY,
+        defaultMinTradesPerDay
+    ),
+    /** Distinct calendar days with ≥1 profile trade in the lookback window. */
+    MIN_ACTIVE_DAYS_PER_WEEK: int(
+        process.env.TRADER_PIPELINE_MIN_ACTIVE_DAYS,
+        defaultMinActiveDays
+    ),
+    ACTIVITY_LOOKBACK_DAYS: int(
+        process.env.TRADER_PIPELINE_ACTIVITY_DAYS,
+        defaultActivityDays
+    ),
 
     /** How often to re-score candidates + curated list. */
     EVAL_INTERVAL_MS: int(process.env.TRADER_PIPELINE_EVAL_INTERVAL_MS, 15 * 60 * 1000),
-    /** Refresh current 5m market condition IDs for the WS filter. */
+    /** Refresh current market condition IDs for the WS filter. */
     MARKET_REFRESH_MS: int(process.env.TRADER_PIPELINE_MARKET_REFRESH_MS, 90_000),
     /** Max wallets to REST-evaluate per cycle (rate-limit budget). */
     MAX_EVAL_PER_CYCLE: int(process.env.TRADER_PIPELINE_MAX_EVAL_PER_CYCLE, 60),
@@ -87,7 +113,20 @@ export const PIPELINE = {
 
     INTERVAL: '5m' as const,
     GRAVIA_BASE: 'https://data.gravia.trade',
+
+    /** Polymarket Gamma — used to discover live CS2 / esports condition IDs. */
+    GAMMA_API_BASE: stripQuotes(
+        process.env.GAMMA_API_BASE || 'https://gamma-api.polymarket.com'
+    ).replace(/\/$/, ''),
+    /** Primary CS2 sport tag on Gamma (`/sports` → cs2 → tags[0].id). */
+    CS2_GAMMA_TAG_ID: int(process.env.TRADER_PIPELINE_CS2_TAG_ID, 100780),
+    /** Max concurrent CS2 condition IDs to track on the discovery WS. */
+    CS2_MAX_MARKETS: int(process.env.TRADER_PIPELINE_CS2_MAX_MARKETS, 200),
 };
+
+export function curatedListId(): string {
+    return PIPELINE.PROFILE === 'cs2' ? 'cs2_esports_top' : 'crypto_5m_top';
+}
 
 export function assertPipelineConfig(): void {
     if (!PIPELINE.MONGO_URI) {

@@ -2,7 +2,7 @@ import { PIPELINE } from './config';
 import {
     collectUserActivities,
     getUserCategoryMetrics,
-    pickCryptoCategory,
+    pickProfileCategory,
 } from './graviaClient';
 import {
     detectBothSidesBetting,
@@ -15,7 +15,7 @@ import type { EvaluationSnapshot } from './models';
 export async function evaluateTrader(address: string): Promise<EvaluationSnapshot> {
     const wallet = address.toLowerCase();
     const metrics = await getUserCategoryMetrics(wallet, '30d');
-    const category = pickCryptoCategory(metrics.categories || []);
+    const category = pickProfileCategory(metrics.categories || []);
 
     const pnl30d = category?.pnl.total ?? 0;
     const volumeBuy = category?.volume.buy ?? 0;
@@ -23,8 +23,16 @@ export async function evaluateTrader(address: string): Promise<EvaluationSnapsho
     const winRate = category?.win_rate ?? null;
     const roi = computeRoi(pnl30d, volumeBuy, volume30d);
 
+    const emptyCadence = {
+        tradeCount: 0,
+        activeDays: 0,
+        tradesPerDay: 0,
+        lookbackDays: PIPELINE.ACTIVITY_LOOKBACK_DAYS,
+    };
+
     // Cheap reject before spending activity pages
     const earlyFail =
+        !category ||
         !(pnl30d > 0) ||
         !(roi >= PIPELINE.MIN_ROI) ||
         winRate === null ||
@@ -37,23 +45,24 @@ export async function evaluateTrader(address: string): Promise<EvaluationSnapsho
             roi,
             winRate,
             volumeTotal: volume30d,
-            cadence: {
-                tradeCount: 0,
-                activeDays: 0,
-                tradesPerDay: 0,
-                lookbackDays: PIPELINE.ACTIVITY_LOOKBACK_DAYS,
-            },
+            cadence: emptyCadence,
             betsBothSides: false,
             minRoi: PIPELINE.MIN_ROI,
             minWinRate: PIPELINE.MIN_WIN_RATE,
             minVolumeUsd: PIPELINE.MIN_VOLUME_USD,
             minTradesPerDay: PIPELINE.MIN_TRADES_PER_DAY,
             minActiveDaysPerWeek: PIPELINE.MIN_ACTIVE_DAYS_PER_WEEK,
+            minPositionUsd: PIPELINE.MIN_POSITION_USD,
         });
+        const reasons = !category
+            ? [`no_${PIPELINE.PROFILE}_category`, ...gate.reasons]
+            : gate.reasons.length
+              ? gate.reasons
+              : ['early_reject'];
         return {
             evaluatedAt: new Date(),
             pass: false,
-            reasons: gate.reasons.length ? gate.reasons : ['early_reject'],
+            reasons,
             pnl30d,
             roi,
             winRate,
@@ -77,8 +86,17 @@ export async function evaluateTrader(address: string): Promise<EvaluationSnapsho
         maxPages: 8,
     });
 
-    const cadence = measureActivityCadence(activities, PIPELINE.ACTIVITY_LOOKBACK_DAYS);
-    const both = detectBothSidesBetting(activities);
+    const filterOpts = {
+        profile: PIPELINE.PROFILE,
+        minPositionUsd: PIPELINE.MIN_POSITION_USD,
+    };
+    const cadence = measureActivityCadence(
+        activities,
+        PIPELINE.ACTIVITY_LOOKBACK_DAYS,
+        new Date(),
+        filterOpts
+    );
+    const both = detectBothSidesBetting(activities, filterOpts);
     const gate = evaluateGates({
         pnlTotal: pnl30d,
         roi,
@@ -91,6 +109,7 @@ export async function evaluateTrader(address: string): Promise<EvaluationSnapsho
         minVolumeUsd: PIPELINE.MIN_VOLUME_USD,
         minTradesPerDay: PIPELINE.MIN_TRADES_PER_DAY,
         minActiveDaysPerWeek: PIPELINE.MIN_ACTIVE_DAYS_PER_WEEK,
+        minPositionUsd: PIPELINE.MIN_POSITION_USD,
     });
 
     return {

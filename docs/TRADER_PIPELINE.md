@@ -1,6 +1,14 @@
-# Crypto 5m trader pipeline
+# CS2 esports trader pipeline
 
-Keeps a live **top-50** list of successful Polymarket crypto up/down **5m** traders using the [Gravia Data API](https://docs.gravia.trade/).
+Keeps a live **top-50** list of successful Polymarket **Counter-Strike 2 / esports** traders using the [Gravia Data API](https://docs.gravia.trade/) for discovery/evaluation and [Polymarket Gamma](https://gamma-api.polymarket.com) for live CS2 market IDs.
+
+Main defaults:
+
+- Profile `cs2` (`TRADER_PIPELINE_PROFILE=cs2`)
+- Only CS2 / Counter-Strike activity counts
+- Minimum position size **$30** (`TRADER_PIPELINE_MIN_POSITION_USD=30`)
+
+Set `TRADER_PIPELINE_PROFILE=crypto_5m` only if you want the crypto up/down 5m pipeline instead.
 
 ## Isolation (does not slow AgreeBot)
 
@@ -16,23 +24,24 @@ Keeps a live **top-50** list of successful Polymarket crypto up/down **5m** trad
 
 ## How it works
 
-1. **Discover** — Gravia transaction WebSocket filtered to current `BTC/ETH/SOL/…` `5m` market condition IDs (refreshed ~90s).
+1. **Discover** — Gamma tag `100780` (CS2) → current market condition IDs; Gravia transaction WebSocket filtered to those IDs (refreshed ~90s).
 2. **Evaluate** (REST, rate-limited ≤60/min by default):
-   - 30d category metrics → PnL, ROI, win rate, volume
-   - Recent activities → trades/day, active days/week, both-sides detection
+   - 30d category metrics → prefer CS2 / esports PnL, ROI, win rate, volume
+   - Recent activities → only CS2 trades with notional ≥ `$MIN_POSITION_USD` for cadence / both-sides checks
 3. **Maintain** — keep wallets that pass gates; rank by score; write top 50.
 4. **Apply** (optional) — **merge** curated wallets into `runtime_settings.values.USER_ADDRESSES` (never wipe your manual list), sync Gravia webhook wallet filter, `POST` bot `/runtime/reload`.
 
    Manual traders stay. Only wallets previously applied by the pipeline can rotate out when they fail gates.
 
-### Inclusion gates
+### Inclusion gates (CS2 profile)
 
-- Positive last-30-day PnL (crypto category)
+- Positive last-30-day PnL in a CS2 / esports Gravia category
 - ROI ≥ 10% (`pnl / buy_volume`)
 - Win rate ≥ 55% (configurable)
 - Volume ≥ $100 (configurable)
-- ≥ **10 trades/day** average over 7 days on crypto `*updown-5m*` markets
-- Active on ≥ **4 distinct UTC days** in that week
+- Trades counted only when **position size ≥ $30**
+- ≥ **2 trades/day** average over 14 days on CS2 markets (configurable)
+- Active on ≥ **3 distinct UTC days** in that window
 - Does **not** BUY both outcomes in the same market
 
 Failing / inactive wallets drop out; stronger new candidates replace them.
@@ -42,7 +51,7 @@ Failing / inactive wallets drop out; stronger new candidates replace them.
 | Collection | Purpose |
 | --- | --- |
 | `pipeline_candidates` | Discovery hits + last evaluation |
-| `pipeline_curated_traders` (`_id: crypto_5m_top`) | Current top list |
+| `pipeline_curated_traders` (`_id: cs2_esports_top`) | Current top list |
 | `pipeline_status` | Health / last cycle stats |
 | `runtime_settings` | Bot trader list when `TRADER_PIPELINE_AUTO_APPLY=true` |
 
@@ -62,7 +71,7 @@ npm run pipeline
 docker compose up -d --build
 
 curl -s http://127.0.0.1:3000/health   # bot / dashboard
-curl -s http://127.0.0.1:3002/health   # pipeline
+curl -s http://127.0.0.1:3002/health   # pipeline (profile=cs2)
 curl -s http://127.0.0.1:3002/curated
 
 docker compose logs -f pipeline
@@ -78,26 +87,14 @@ docker compose up -d --build pipeline
 
 Prefer **Docker Compose** build pack with this repo’s `docker-compose.yml` so `bot`, `mongodb`, and `pipeline` deploy together (`BOT_RELOAD_URL=http://bot:3001/runtime/reload` is already set).
 
-A second Dockerfile-only app with `AGREEBOT_ROLE=pipeline` still works, but compose is simpler.
+## Env knobs
 
-## Copying crypto 5m markets
-
-AgreeBot defaults `SKIP_CRYPTO_UPDOWN=true`. To copy these traders’ markets, set:
-
-```bash
-SKIP_CRYPTO_UPDOWN=false
-```
-
-## Rate limits
-
-Gravia default is **100 req/min**. The pipeline:
-
-- Caps itself at `GRAVIA_RATE_LIMIT_PER_MIN` (default 60)
-- Honors `Retry-After` / `RateLimit-*` headers
-- Skips activity pagination when metrics already fail
-- Caches evaluations (`TRADER_PIPELINE_EVAL_CACHE_MS`, default 6h)
-- Uses at most one WebSocket (Gravia concurrent stream allowance)
-
-## Important env knobs
-
-See `.env.example` section **CRYPTO 5m TRADER PIPELINE**.
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `TRADER_PIPELINE_PROFILE` | `cs2` | `cs2` or `crypto_5m` |
+| `TRADER_PIPELINE_MIN_POSITION_USD` | `30` | Ignore smaller fills when scoring activity |
+| `TRADER_PIPELINE_CS2_TAG_ID` | `100780` | Gamma primary CS2 sport tag |
+| `TRADER_PIPELINE_ENABLED` | `true` | Master switch |
+| `TRADER_PIPELINE_AUTO_APPLY` | `true` | Merge into bot trader list |
+| `PIPELINE_HEALTH_PORT` | `3002` | Compose publishes this |
+| `GRAVIA_API` | — | Required for WS + REST evaluation |

@@ -49,9 +49,16 @@ export type UserActivity = {
     token_id?: string;
     condition_id?: string;
     slug?: string;
-    market?: { condition_id?: string; slug?: string; outcomes?: string[] };
+    title?: string;
+    market?: {
+        condition_id?: string;
+        slug?: string;
+        outcomes?: string[];
+        question?: string;
+    };
     amount_usd?: number | string;
     price?: number | string;
+    size?: number | string;
 };
 
 async function graviaFetch<T>(
@@ -209,7 +216,10 @@ export async function syncGraviaWalletFilter(wallets: string[]): Promise<{
     const payload: Record<string, unknown> = {
         url,
         status: 'active',
-        description: 'AgreeBot curated crypto-5m traders',
+        description:
+            PIPELINE.PROFILE === 'cs2'
+                ? 'AgreeBot curated CS2 esports traders'
+                : 'AgreeBot curated crypto-5m traders',
         filters: { wallet_addresses },
     };
     if (PIPELINE.GRAVIA_SIGNING_SECRET) {
@@ -252,4 +262,22 @@ export function pickCryptoCategory(categories: CategoryMetric[]): CategoryMetric
         flat.find((c) => c.slug === 'crypto.prices') ||
         flat.find((c) => c.slug === 'crypto' || c.slug.startsWith('crypto.'));
     return prefer || null;
+}
+
+/** Prefer CS2 / Counter-Strike, then broader esports category metrics. */
+export function pickCs2Category(categories: CategoryMetric[]): CategoryMetric | null {
+    const flat = flattenCategories(categories);
+    const prefer =
+        flat.find((c) => /cs2|counter.?strike|cs:?\s*2|csgo/i.test(`${c.slug} ${c.label}`)) ||
+        flat.find((c) => /esport/i.test(`${c.slug} ${c.label}`)) ||
+        flat.find((c) => /sports?/.test(c.slug) && /esport|game/i.test(`${c.slug} ${c.label}`));
+    return prefer || null;
+}
+
+export function pickProfileCategory(
+    categories: CategoryMetric[]
+): CategoryMetric | null {
+    return PIPELINE.PROFILE === 'cs2'
+        ? pickCs2Category(categories)
+        : pickCryptoCategory(categories);
 }
