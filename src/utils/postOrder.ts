@@ -19,8 +19,12 @@ import {
 import {
     findEventFamilyPosition,
     findSameAssetPosition,
+    forgetBetEntry,
+    hasRecentBetEntry,
+    isAlreadyInBet,
     isAverageDown,
     isCryptoUpDownMarket,
+    rememberBetEntry,
 } from './entryGuards';
 
 const RETRY_LIMIT = ENV.RETRY_LIMIT;
@@ -187,7 +191,7 @@ const postOrder = async (
         };
     };
 
-    /** Shared BUY skips: crypto up/down, opposite side, average-down, event family. */
+    /** Shared BUY skips: crypto up/down, already in this bet, opposite side, average-down, event family. */
     const evaluateBuyEntryGuards = (
         askPrice: number
     ): { skip: boolean; reason?: string } => {
@@ -206,6 +210,24 @@ const postOrder = async (
         }
 
         const positions = positionList();
+
+        // One entry per outcome token. Adding size (even above our average) is a second bet.
+        if (
+            ENV.BLOCK_REPEAT_ENTRY !== false &&
+            isAlreadyInBet(positions, trade.asset, {
+                recentlyEntered: hasRecentBetEntry(trade.asset),
+            })
+        ) {
+            const held = findSameAssetPosition(positions, trade.asset);
+            return {
+                skip: true,
+                reason:
+                    `already in this bet` +
+                    (held?.outcome || trade.outcome ? ` (${held?.outcome || trade.outcome})` : '') +
+                    ` — one entry per outcome`,
+            };
+        }
+
         const oppositeHeld = resolveOppositeHeld();
         if (oppositeHeld) {
             if (ENV.BLOCK_OPPOSITE_SIDE) {
@@ -331,6 +353,11 @@ const postOrder = async (
                 eventSlug: trade.eventSlug,
             }
         );
+        if (side === 'BUY' && filled.sizeUsd > 0) {
+            rememberBetEntry(trade.asset);
+        } else if (side === 'SELL' && filled.sizeUsd > 0 && !hasOpenPaperPosition(trade.asset)) {
+            forgetBetEntry(trade.asset);
+        }
 
         Logger.warning(
             `[PAPER] Would ${condition.toUpperCase()} ` +
@@ -590,6 +617,7 @@ const postOrder = async (
                         false
                     );
                     if (resp.success === true) {
+                        if (resp.status === 'matched') rememberBetEntry(trade.asset);
                         Logger.success(
                             `Hedge limit resting` +
                                 (resp.orderID ? ` order=${resp.orderID}` : '') +
@@ -727,6 +755,7 @@ const postOrder = async (
             }
             if (resp.success === true) {
                 retry = 0;
+                rememberBetEntry(trade.asset);
                 const tokensBought = order_arges.amount / order_arges.price;
                 totalBoughtTokens += tokensBought;
                 filledUsd += order_arges.amount;
@@ -972,6 +1001,7 @@ const postOrder = async (
             const sellPercentage = totalSoldTokens / totalBoughtTokens;
 
             if (sellPercentage >= 0.99) {
+                forgetBetEntry(trade.asset);
                 // Sold essentially all tracked tokens - clear tracking
                 await UserActivity.updateMany(
                     {

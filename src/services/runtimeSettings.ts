@@ -307,6 +307,9 @@ export const applyRuntimeOverrides = async (): Promise<void> => {
     if (overrides.BLOCK_OPPOSITE_SIDE !== undefined) {
         ENV.BLOCK_OPPOSITE_SIDE = overrides.BLOCK_OPPOSITE_SIDE !== 'false';
     }
+    if (overrides.BLOCK_REPEAT_ENTRY !== undefined) {
+        ENV.BLOCK_REPEAT_ENTRY = overrides.BLOCK_REPEAT_ENTRY !== 'false';
+    }
     if (overrides.BLOCK_AVERAGE_DOWN !== undefined) {
         ENV.BLOCK_AVERAGE_DOWN = overrides.BLOCK_AVERAGE_DOWN !== 'false';
     }

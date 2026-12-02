@@ -2,8 +2,12 @@ import {
     eventFamilyKey,
     findEventFamilyPosition,
     findSameAssetPosition,
+    forgetBetEntry,
+    hasRecentBetEntry,
+    isAlreadyInBet,
     isAverageDown,
     isCryptoUpDownMarket,
+    rememberBetEntry,
 } from '../entryGuards';
 
 describe('isCryptoUpDownMarket', () => {
@@ -76,5 +80,29 @@ describe('findSameAssetPosition', () => {
                 'a'
             )?.avgPrice
         ).toBe(0.5);
+    });
+});
+
+describe('isAlreadyInBet', () => {
+    const asset = 'tok-repeat-test';
+
+    afterEach(() => {
+        forgetBetEntry(asset);
+    });
+
+    it('blocks when an open lot exists, even above the held average', () => {
+        expect(
+            isAlreadyInBet([{ asset, size: 8, avgPrice: 0.4 }], asset)
+        ).toBe(true);
+    });
+
+    it('blocks a fill that has not shown up in positions yet', () => {
+        rememberBetEntry(asset);
+        expect(hasRecentBetEntry(asset)).toBe(true);
+        expect(isAlreadyInBet([], asset, { recentlyEntered: true })).toBe(true);
+    });
+
+    it('allows a fresh outcome', () => {
+        expect(isAlreadyInBet([], asset)).toBe(false);
     });
 });

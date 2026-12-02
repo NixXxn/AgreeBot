@@ -71,6 +71,44 @@ export const findSameAssetPosition = <T extends PositionLike>(
     return positions.find((p) => p.asset === asset && (p.size || 0) > 1e-8);
 };
 
+/**
+ * Fills that just landed but may not be in the positions API yet.
+ * Cleared on a full exit, or after the window so a later re-entry is possible.
+ */
+const recentBetEntries = new Map<string, number>();
+const RECENT_BET_ENTRY_MS = 6 * 60 * 60 * 1000;
+
+export const rememberBetEntry = (asset: string): void => {
+    if (!asset) return;
+    recentBetEntries.set(asset, Date.now());
+};
+
+export const forgetBetEntry = (asset: string): void => {
+    if (!asset) return;
+    recentBetEntries.delete(asset);
+};
+
+export const hasRecentBetEntry = (asset: string, now = Date.now()): boolean => {
+    if (!asset) return false;
+    const ts = recentBetEntries.get(asset);
+    if (ts === undefined) return false;
+    if (now - ts > RECENT_BET_ENTRY_MS) {
+        recentBetEntries.delete(asset);
+        return false;
+    }
+    return true;
+};
+
+/** True when this outcome token already has an open lot or a fill that just landed. */
+export const isAlreadyInBet = (
+    positions: PositionLike[],
+    asset: string,
+    opts?: { recentlyEntered?: boolean }
+): boolean => {
+    if (opts?.recentlyEntered) return true;
+    return Boolean(findSameAssetPosition(positions, asset));
+};
+
 export const findEventFamilyPosition = <T extends PositionLike>(
     positions: T[],
     trade: { eventSlug?: string; slug?: string; conditionId?: string; asset?: string }

@@ -488,8 +488,14 @@ export const ENV = {
      */
     BLOCK_OPPOSITE_SIDE: process.env.BLOCK_OPPOSITE_SIDE !== 'false',
     /**
+     * When true (default): never BUY an outcome token we already hold
+     * (one entry per bet, including adds above our average).
+     */
+    BLOCK_REPEAT_ENTRY: process.env.BLOCK_REPEAT_ENTRY !== 'false',
+    /**
      * When true (default): skip additional BUYs on an outcome we already hold
      * if the ask is below our average entry (no averaging down).
+     * Only applies when BLOCK_REPEAT_ENTRY is false.
      */
     BLOCK_AVERAGE_DOWN: process.env.BLOCK_AVERAGE_DOWN !== 'false',
     /**
