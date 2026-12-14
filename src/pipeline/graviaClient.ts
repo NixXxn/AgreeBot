@@ -41,11 +41,17 @@ export type UserCategoryMetrics = {
     categories: CategoryMetric[];
 };
 
+export type ActivityOutcome = {
+    token_id?: string;
+    name?: string;
+};
+
 export type UserActivity = {
     type?: string;
-    timestamp?: string;
+    timestamp?: string | number;
     side?: string;
-    outcome?: string;
+    /** REST feeds nest this; older rows used a plain outcome name. */
+    outcome?: string | ActivityOutcome;
     token_id?: string;
     condition_id?: string;
     slug?: string;
@@ -57,8 +63,13 @@ export type UserActivity = {
         question?: string;
     };
     amount_usd?: number | string;
+    /** Gravia activities: USDC notional of the fill. */
+    value_usdc?: number | string;
+    usdc_size?: number | string;
     price?: number | string;
     size?: number | string;
+    /** Gravia activities: share count. */
+    quantity?: number | string;
 };
 
 async function graviaFetch<T>(

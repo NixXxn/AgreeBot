@@ -82,10 +82,13 @@ async function main(): Promise<void> {
     process.on('SIGTERM', () => void shutdown('SIGTERM'));
     process.on('SIGINT', () => void shutdown('SIGINT'));
 
+    const gateLog =
+        PIPELINE.PROFILE === 'cs2'
+            ? `minPos=$${PIPELINE.MIN_POSITION_USD} on CS2 trades`
+            : `minRoi=${PIPELINE.MIN_ROI} minWR=${PIPELINE.MIN_WIN_RATE} ` +
+              `≥${PIPELINE.MIN_TRADES_PER_DAY} trades/day ≥${PIPELINE.MIN_ACTIVE_DAYS_PER_WEEK} days`;
     console.log(
-        `[pipeline] running | profile=${PIPELINE.PROFILE} list=${PIPELINE.LIST_SIZE} ` +
-            `minRoi=${PIPELINE.MIN_ROI} minWR=${PIPELINE.MIN_WIN_RATE} minPos=$${PIPELINE.MIN_POSITION_USD} ` +
-            `≥${PIPELINE.MIN_TRADES_PER_DAY} trades/day ≥${PIPELINE.MIN_ACTIVE_DAYS_PER_WEEK} days ` +
+        `[pipeline] running | profile=${PIPELINE.PROFILE} list=${PIPELINE.LIST_SIZE} ${gateLog} ` +
             `autoApply=${PIPELINE.AUTO_APPLY} rate=${PIPELINE.RATE_LIMIT_PER_MIN}/min`
     );
 }

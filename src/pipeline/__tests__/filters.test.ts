@@ -52,6 +52,42 @@ describe('pipeline filters', () => {
         expect(meetsMinPosition({ amount_usd: 29.99 }, 30)).toBe(false);
         expect(meetsMinPosition({ amount_usd: 30 }, 30)).toBe(true);
         expect(meetsMinPosition({ size: 100, price: 0.4 }, 30)).toBe(true);
+        expect(meetsMinPosition({ value_usdc: 40, quantity: 100, price: 0.4 }, 30)).toBe(true);
+        expect(meetsMinPosition({ value_usdc: 10 }, 30)).toBe(false);
+    });
+
+    it('counts a Gravia CS2 fill that reports value_usdc', () => {
+        const now = new Date('2026-12-14T12:00:00Z');
+        const cadence = measureActivityCadence(
+            [
+                {
+                    type: 'trade',
+                    timestamp: '2026-12-13T18:00:00Z',
+                    side: 'buy',
+                    value_usdc: 45,
+                    quantity: 90,
+                    price: 0.5,
+                    market: {
+                        slug: 'cs2-boss-fxt-2026-03-23',
+                        condition_id: '0xabc',
+                        question: 'Counter-Strike: BOSS vs Foxtrot',
+                    },
+                    outcome: { token_id: '111', name: 'BOSS' },
+                },
+                {
+                    type: 'trade',
+                    timestamp: '2026-12-13T18:05:00Z',
+                    side: 'buy',
+                    value_usdc: 12,
+                    market: { slug: 'cs2-boss-fxt-2026-03-23', condition_id: '0xabc' },
+                    outcome: { token_id: '222', name: 'Foxtrot' },
+                },
+            ],
+            14,
+            now,
+            { profile: 'cs2', minPositionUsd: 30 }
+        );
+        expect(cadence.tradeCount).toBe(1);
     });
 
     it('flags both-sides betting on one condition', () => {

@@ -24,20 +24,47 @@ export function activitySlug(activity: UserActivity): string {
     return activity.slug || activity.market?.slug || '';
 }
 
-export function activityUsd(activity: UserActivity): number {
-    const raw = activity.amount_usd;
-    if (typeof raw === 'number' && Number.isFinite(raw)) return Math.abs(raw);
+function asFiniteNumber(raw: unknown): number | null {
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
     if (typeof raw === 'string' && raw.trim()) {
         const n = parseFloat(raw);
-        if (Number.isFinite(n)) return Math.abs(n);
+        if (Number.isFinite(n)) return n;
     }
-    const size = typeof activity.size === 'number' ? activity.size : parseFloat(String(activity.size ?? ''));
-    const price =
-        typeof activity.price === 'number' ? activity.price : parseFloat(String(activity.price ?? ''));
-    if (Number.isFinite(size) && Number.isFinite(price) && size > 0 && price > 0) {
+    return null;
+}
+
+/** USDC notional. Gravia activities use `value_usdc`; quantity × price is the fallback. */
+export function activityUsd(activity: UserActivity): number {
+    for (const raw of [activity.value_usdc, activity.amount_usd, activity.usdc_size]) {
+        const n = asFiniteNumber(raw);
+        if (n != null && n !== 0) return Math.abs(n);
+    }
+    const size = asFiniteNumber(activity.quantity ?? activity.size);
+    const price = asFiniteNumber(activity.price);
+    if (size != null && price != null && size > 0 && price > 0) {
         return Math.abs(size * price);
     }
     return 0;
+}
+
+export function activityOutcomeKey(activity: UserActivity): string {
+    const outcome = activity.outcome;
+    if (outcome && typeof outcome === 'object') {
+        return (outcome.token_id || outcome.name || '').toString().toLowerCase();
+    }
+    return (outcome || activity.token_id || '').toString().toLowerCase();
+}
+
+export function activityTimeMs(raw: string | number | undefined): number {
+    if (raw == null || raw === '') return NaN;
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+        return raw > 1e12 ? raw : raw * 1000;
+    }
+    const parsed = Date.parse(String(raw));
+    if (Number.isFinite(parsed)) return parsed;
+    const asNum = Number(raw);
+    if (Number.isFinite(asNum) && asNum > 0) return asNum > 1e12 ? asNum : asNum * 1000;
+    return NaN;
 }
 
 export function meetsMinPosition(activity: UserActivity, minPositionUsd: number): boolean {
@@ -67,10 +94,9 @@ export function isProfileTrade(activity: UserActivity, profile: PipelineProfile)
 }
 
 export function activityUtcDay(isoOrMs: string | number | undefined): string | null {
-    if (isoOrMs === undefined || isoOrMs === null) return null;
-    const d = typeof isoOrMs === 'number' ? new Date(isoOrMs) : new Date(isoOrMs);
-    if (Number.isNaN(d.getTime())) return null;
-    return d.toISOString().slice(0, 10);
+    const ms = activityTimeMs(isoOrMs);
+    if (!Number.isFinite(ms)) return null;
+    return new Date(ms).toISOString().slice(0, 10);
 }
 
 /**
@@ -96,7 +122,7 @@ export function measureActivityCadence(
     for (const a of activities) {
         if (!isTrade(a)) continue;
         if (!meetsMinPosition(a, minPositionUsd)) continue;
-        const ts = a.timestamp ? Date.parse(a.timestamp) : NaN;
+        const ts = activityTimeMs(a.timestamp);
         if (!Number.isFinite(ts) || ts < cutoff) continue;
         tradeCount += 1;
         const day = activityUtcDay(a.timestamp);
@@ -142,7 +168,7 @@ export function detectBothSidesBetting(
         ).toLowerCase();
         if (!conditionId) continue;
 
-        const outcomeKey = (a.outcome || a.token_id || '').toString().toLowerCase();
+        const outcomeKey = activityOutcomeKey(a);
         if (!outcomeKey) continue;
 
         let set = byMarket.get(conditionId);
