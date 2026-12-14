@@ -192,6 +192,24 @@ export type GateResult = {
     reasons: string[];
 };
 
+/**
+ * CS2 inclusion: at least one Counter-Strike trade at/above the minimum
+ * position, and no buying both outcomes in the same market.
+ * Crypto-style ROI / win-rate / trades-per-day gates are not applied here.
+ */
+export function evaluateCs2Activity(input: {
+    tradeCount: number;
+    betsBothSides: boolean;
+    minPositionUsd: number;
+}): GateResult {
+    const reasons: string[] = [];
+    if (input.tradeCount < 1) {
+        reasons.push(`no_cs2_trades_above_${input.minPositionUsd}_usd`);
+    }
+    if (input.betsBothSides) reasons.push('bets_both_sides');
+    return { pass: reasons.length === 0, reasons };
+}
+
 export function evaluateGates(input: GateInput): GateResult {
     const reasons: string[] = [];
 

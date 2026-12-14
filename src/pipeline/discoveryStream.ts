@@ -45,6 +45,7 @@ export class DiscoveryStream {
         { lastSeenAt: Date; delta: number }
     >();
     private flushTimer: NodeJS.Timeout | null = null;
+    private lastMarketLog = '';
 
     readonly stats: DiscoveryStats = {
         connected: false,
@@ -158,12 +159,15 @@ export class DiscoveryStream {
         this.stats.profile = PIPELINE.PROFILE;
         this.stats.lastMarketRefreshAt = new Date();
         this.applyMarketFilter();
-        console.log(
+        const line =
             `[pipeline] tracking ${next.size} ${PIPELINE.PROFILE} markets` +
-                (PIPELINE.PROFILE === 'cs2'
-                    ? ` (Gamma tag ${PIPELINE.CS2_GAMMA_TAG_ID})`
-                    : `: ${[...next.values()].map((m) => m.label).join(',')}`)
-        );
+            (PIPELINE.PROFILE === 'cs2'
+                ? ` (Gamma tag ${PIPELINE.CS2_GAMMA_TAG_ID})`
+                : `: ${[...next.values()].map((m) => m.label).join(',')}`);
+        if (line !== this.lastMarketLog) {
+            this.lastMarketLog = line;
+            console.log(line);
+        }
     }
 
     private async refreshCs2Markets(): Promise<Map<string, TrackedMarket>> {

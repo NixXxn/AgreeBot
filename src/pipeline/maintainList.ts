@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { PIPELINE } from './config';
 import { syncGraviaWalletFilter } from './graviaClient';
+import { fetchCs2Markets } from './gammaMarkets';
 import { evaluateTrader } from './evaluateTrader';
 import { mergeTraderLists, parseAddressList } from './mergeTraders';
 import {
@@ -23,9 +24,15 @@ export type EvalCycleStats = {
     errors: number;
 };
 
-function needsRefresh(evaluatedAt: Date | undefined, now: number): boolean {
-    if (!evaluatedAt) return true;
-    return now - evaluatedAt.getTime() >= PIPELINE.EVAL_CACHE_MS;
+function needsRefresh(
+    evaluation: { evaluatedAt?: Date; pass?: boolean } | undefined,
+    now: number
+): boolean {
+    if (!evaluation?.evaluatedAt) return true;
+    // Failures are cheap to retry and usually mean the gates or category match changed.
+    if (evaluation.pass === false) return true;
+    const evaluatedAt = new Date(evaluation.evaluatedAt).getTime();
+    return now - evaluatedAt >= PIPELINE.EVAL_CACHE_MS;
 }
 
 /**
@@ -44,28 +51,32 @@ export async function selectEvaluationQueue(): Promise<string[]> {
         .lean()
         .exec()) as unknown as Array<{
         address: string;
-        lastEvaluation?: { evaluatedAt?: Date };
+        lastEvaluation?: { evaluatedAt?: Date; pass?: boolean };
     }>;
 
     const queue: string[] = [];
     const seen = new Set<string>();
 
-    const maybeAdd = (address: string, evaluatedAt?: Date, force = false) => {
+    const maybeAdd = (
+        address: string,
+        evaluation?: { evaluatedAt?: Date; pass?: boolean },
+        force = false
+    ) => {
         const a = address.toLowerCase();
         if (seen.has(a)) return;
-        if (!force && !needsRefresh(evaluatedAt, now)) return;
+        if (!force && !needsRefresh(evaluation, now)) return;
         seen.add(a);
         queue.push(a);
     };
 
     for (const addr of curatedAddresses) {
         const doc = recent.find((r) => r.address === addr);
-        maybeAdd(addr, doc?.lastEvaluation?.evaluatedAt);
+        maybeAdd(addr, doc?.lastEvaluation);
     }
 
     for (const doc of recent) {
         if (queue.length >= PIPELINE.MAX_EVAL_PER_CYCLE) break;
-        maybeAdd(doc.address, doc.lastEvaluation?.evaluatedAt);
+        maybeAdd(doc.address, doc.lastEvaluation);
     }
 
     // Keep curated wallets on the radar even when discovery is quiet
@@ -92,12 +103,32 @@ export async function runEvaluationCycle(): Promise<EvalCycleStats> {
     const queue = await selectEvaluationQueue();
     console.log(`[pipeline] evaluating ${queue.length} wallets`);
 
+    let cs2ConditionIds: Set<string> | undefined;
+    if (PIPELINE.PROFILE === 'cs2' && queue.length > 0) {
+        try {
+            const markets = await fetchCs2Markets();
+            cs2ConditionIds = new Set(markets.map((m) => m.conditionId.toLowerCase()));
+        } catch (error) {
+            console.warn(
+                '[pipeline] CS2 market list unavailable for eval:',
+                error instanceof Error ? error.message : error
+            );
+        }
+    }
+
+    const reasonCounts = new Map<string, number>();
+
     for (const address of queue) {
         try {
-            const snapshot = await evaluateTrader(address);
+            const snapshot = await evaluateTrader(address, { cs2ConditionIds });
             stats.evaluated += 1;
             if (snapshot.pass) stats.passed += 1;
-            else stats.failed += 1;
+            else {
+                stats.failed += 1;
+                for (const reason of snapshot.reasons) {
+                    reasonCounts.set(reason, (reasonCounts.get(reason) || 0) + 1);
+                }
+            }
 
             await CandidateTrader.findOneAndUpdate(
                 { address },
@@ -206,7 +237,12 @@ export async function runEvaluationCycle(): Promise<EvalCycleStats> {
     );
 
     console.log(
-        `[pipeline] curated top ${addresses.length} | eval ${stats.evaluated} pass ${stats.passed} fail ${stats.failed} err ${stats.errors}`
+        `[pipeline] curated top ${addresses.length} | eval ${stats.evaluated} pass ${stats.passed} fail ${stats.failed} err ${stats.errors}` +
+            (reasonCounts.size
+                ? ` | ${[...reasonCounts.entries()]
+                      .map(([reason, count]) => `${reason}×${count}`)
+                      .join(', ')}`
+                : '')
     );
     return stats;
 }

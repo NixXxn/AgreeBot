@@ -1,6 +1,7 @@
 import {
     computeRoi,
     detectBothSidesBetting,
+    evaluateCs2Activity,
     evaluateGates,
     isCrypto5mTrade,
     isCs2Trade,
@@ -155,5 +156,21 @@ describe('pipeline filters', () => {
         });
         expect(failPos.pass).toBe(false);
         expect(failPos.reasons).toEqual(expect.arrayContaining(['no_trades_above_30_usd']));
+    });
+
+    it('qualifies CS2 activity on one $30 trade and rejects both-sides', () => {
+        expect(
+            evaluateCs2Activity({ tradeCount: 1, betsBothSides: false, minPositionUsd: 30 }).pass
+        ).toBe(true);
+        const both = evaluateCs2Activity({
+            tradeCount: 4,
+            betsBothSides: true,
+            minPositionUsd: 30,
+        });
+        expect(both.pass).toBe(false);
+        expect(both.reasons).toContain('bets_both_sides');
+        expect(
+            evaluateCs2Activity({ tradeCount: 0, betsBothSides: false, minPositionUsd: 30 }).reasons
+        ).toContain('no_cs2_trades_above_30_usd');
     });
 });

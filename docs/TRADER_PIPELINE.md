@@ -35,14 +35,10 @@ Set `TRADER_PIPELINE_PROFILE=crypto_5m` only if you want the crypto up/down 5m p
 
 ### Inclusion gates (CS2 profile)
 
-- Positive last-30-day PnL in a CS2 / esports Gravia category
-- ROI ≥ 10% (`pnl / buy_volume`)
-- Win rate ≥ 55% (configurable)
-- Volume ≥ $100 (configurable)
-- Trades counted only when **position size ≥ $30**
-- ≥ **2 trades/day** average over 14 days on CS2 markets (configurable)
-- Active on ≥ **3 distinct UTC days** in that window
+- At least one Counter-Strike 2 trade in the lookback window with **position size ≥ $30**
 - Does **not** BUY both outcomes in the same market
+
+ROI, win rate, and trades-per-day are recorded for ranking when Gravia has a sports or esports category. They do not block inclusion. Those gates still apply when `TRADER_PIPELINE_PROFILE=crypto_5m`.
 
 Failing / inactive wallets drop out; stronger new candidates replace them.
 
