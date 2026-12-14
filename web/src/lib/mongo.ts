@@ -53,7 +53,7 @@ export async function getDb(): Promise<Db | null> {
     global.__agreebotMongo = undefined;
   }
 
-  const client = new MongoClient(uri);
+  const client = new MongoClient(uri, { serverSelectionTimeoutMS: 5000 });
   await client.connect();
   const dbName = getMongoDbName(uri);
   const db = dbName ? client.db(dbName) : client.db();
