@@ -7,6 +7,12 @@ export const FAILURE_BACKOFF_STEPS_MS = [
     7 * 24 * 60 * 60 * 1000,
 ] as const;
 
+/** Wallets rejected by the old CS2-only gate should be scored again as esports. */
+export function isStaleEsportsGate(signature?: string | null): boolean {
+    if (!signature) return false;
+    return signature.split('|').some((part) => part.startsWith('no_cs2_trades_above_'));
+}
+
 export function failureSignature(reasons: string[]): string {
     return [...reasons].filter(Boolean).sort().join('|');
 }
@@ -42,9 +48,11 @@ export function isEvaluationDue(input: {
     evaluatedAt?: Date | string | number | null;
     pass?: boolean | null;
     nextEvalAt?: Date | string | number | null;
+    failSignature?: string | null;
     now: number;
     passCacheMs: number;
 }): boolean {
+    if (isStaleEsportsGate(input.failSignature)) return true;
     const nextEvalAt = timeMs(input.nextEvalAt);
     if (nextEvalAt != null) return input.now >= nextEvalAt;
 

@@ -20,21 +20,62 @@ type GammaEvent = {
     markets?: GammaMarket[];
 };
 
+/** Game token from a slug so CS2 does not crowd out LoL, Dota, and Valorant. */
+export function gameKey(slug: string): string {
+    const token = (slug.split(/[-_]/)[0] || 'other').toLowerCase();
+    return token || 'other';
+}
+
+/** Round-robin markets by game so a rotating window covers every title. */
+export function interleaveByGame(markets: GammaMarketRef[]): GammaMarketRef[] {
+    const groups = new Map<string, GammaMarketRef[]>();
+    for (const market of markets) {
+        const key = gameKey(market.slug);
+        const group = groups.get(key);
+        if (group) group.push(market);
+        else groups.set(key, [market]);
+    }
+    const keys = [...groups.keys()];
+    const out: GammaMarketRef[] = [];
+    let round = 0;
+    while (out.length < markets.length) {
+        let added = false;
+        for (const key of keys) {
+            const group = groups.get(key);
+            const market = group?.[round];
+            if (!market) continue;
+            out.push(market);
+            added = true;
+        }
+        if (!added) break;
+        round += 1;
+    }
+    return out;
+}
+
+export function rotateSlice<T>(items: T[], cursor: number, size: number): { items: T[]; nextCursor: number } {
+    if (items.length === 0 || size <= 0) return { items: [], nextCursor: 0 };
+    const take = Math.min(size, items.length);
+    const start = ((cursor % items.length) + items.length) % items.length;
+    const sliced: T[] = [];
+    for (let i = 0; i < take; i++) sliced.push(items[(start + i) % items.length]);
+    return { items: sliced, nextCursor: (start + take) % items.length };
+}
+
 /**
- * Pull live Counter-Strike 2 / esports market condition IDs from Polymarket Gamma
- * (sport tag `cs2` → primaryTagId 100780).
+ * Pull live esports market condition IDs from Polymarket Gamma (tag `esports` = 64).
  */
-export async function fetchCs2Markets(opts?: {
+export async function fetchEsportsMarkets(opts?: {
     tagId?: number;
     maxMarkets?: number;
 }): Promise<GammaMarketRef[]> {
-    const tagId = opts?.tagId ?? PIPELINE.CS2_GAMMA_TAG_ID;
-    const maxMarkets = opts?.maxMarkets ?? PIPELINE.CS2_MAX_MARKETS;
+    const tagId = opts?.tagId ?? PIPELINE.ESPORTS_GAMMA_TAG_ID;
+    const maxMarkets = opts?.maxMarkets ?? PIPELINE.ESPORTS_MAX_MARKETS;
     const out: GammaMarketRef[] = [];
     const seen = new Set<string>();
 
-    const limit = 50;
-    for (let offset = 0; offset < 500 && out.length < maxMarkets; offset += limit) {
+    const limit = 100;
+    for (let offset = 0; offset < 5000 && out.length < maxMarkets; offset += limit) {
         const q = new URLSearchParams({
             tag_id: String(tagId),
             active: 'true',
@@ -66,8 +107,6 @@ export async function fetchCs2Markets(opts?: {
 
                 const slug = market.slug || '';
                 const question = market.question || event.title || '';
-                // Prefer explicit CS2 match markets; still accept other tag markets
-                // (e.g. long-term CS team props under the same sport tag).
                 seen.add(conditionId);
                 out.push({ conditionId, slug, question });
                 if (out.length >= maxMarkets) break;
@@ -78,12 +117,13 @@ export async function fetchCs2Markets(opts?: {
         if (events.length < limit) break;
     }
 
-    // Prefer `cs2-*` match slugs first so the WS filter budget covers live matches.
-    out.sort((a, b) => {
-        const aCs = /^cs2[-_]/i.test(a.slug) ? 0 : 1;
-        const bCs = /^cs2[-_]/i.test(b.slug) ? 0 : 1;
-        return aCs - bCs;
-    });
+    return interleaveByGame(out).slice(0, maxMarkets);
+}
 
-    return out.slice(0, maxMarkets);
+/** @deprecated Use fetchEsportsMarkets. Kept for callers that still say CS2. */
+export async function fetchCs2Markets(opts?: {
+    tagId?: number;
+    maxMarkets?: number;
+}): Promise<GammaMarketRef[]> {
+    return fetchEsportsMarkets(opts);
 }

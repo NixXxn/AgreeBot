@@ -1,5 +1,5 @@
 /**
- * Trader discovery + maintenance worker (main: CS2 esports, min $30 position).
+ * Trader discovery + maintenance worker (main: all esports, min $30 position).
  *
  * Runs as a SEPARATE Node process from the copy bot so Gravia WS/REST
  * evaluation never shares the bot event loop or order path.
@@ -84,7 +84,7 @@ async function main(): Promise<void> {
 
     const gateLog =
         PIPELINE.PROFILE === 'cs2'
-            ? `minPos=$${PIPELINE.MIN_POSITION_USD} on CS2 trades over ${PIPELINE.ACTIVITY_LOOKBACK_DAYS}d`
+            ? `minPos=$${PIPELINE.MIN_POSITION_USD} on esports trades over ${PIPELINE.ACTIVITY_LOOKBACK_DAYS}d`
             : `minRoi=${PIPELINE.MIN_ROI} minWR=${PIPELINE.MIN_WIN_RATE} ` +
               `≥${PIPELINE.MIN_TRADES_PER_DAY} trades/day ≥${PIPELINE.MIN_ACTIVE_DAYS_PER_WEEK} days`;
     console.log(

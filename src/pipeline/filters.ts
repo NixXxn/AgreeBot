@@ -7,6 +7,13 @@ export const CRYPTO_5M_SLUG_RE = /updown-5m/i;
 export const CS2_SLUG_RE =
     /(?:^cs2[-_])|(?:counter[-_\s]?strike)|(?:\bcs[\s:_-]?2\b)|(?:\bcsgo\b)/i;
 
+/**
+ * Esports titles on Polymarket. Short codes (`val`, `lol`, `ow`) only match as a slug token
+ * so words like "value" do not qualify.
+ */
+export const ESPORTS_SLUG_RE =
+    /(?:^|[^a-z0-9])(?:cs2|csgo|dota2?|valorant|lol|hok|mlbb|r6siege|rainbow[-_\s]?six|rocket[-_\s]?league|overwatch|pubg|starcraft|sc2|wild[-_\s]?rift|mobile[-_\s]?legends|honor[-_\s]?of[-_\s]?kings|league[-_\s]?of[-_\s]?legends|call[-_\s]?of[-_\s]?duty|counter[-_\s]?strike|esports?|val|ow|cod|r6|fifa)(?:[^a-z0-9]|$)/i;
+
 export type ActivityCadence = {
     tradeCount: number;
     activeDays: number;
@@ -79,18 +86,32 @@ export function isCrypto5mTrade(activity: UserActivity): boolean {
     return CRYPTO_5M_SLUG_RE.test(activitySlug(activity));
 }
 
+function activityTexts(activity: UserActivity): string[] {
+    return [
+        activitySlug(activity),
+        activity.event_slug || activity.market?.event_slug || '',
+        activity.market?.question || activity.title || '',
+    ].filter((text) => text.length > 0);
+}
+
 /** True when the activity is an esports Counter-Strike 2 market trade. */
 export function isCs2Trade(activity: UserActivity): boolean {
     const type = (activity.type || 'trade').toLowerCase();
     if (type && type !== 'trade') return false;
-    const slug = activitySlug(activity);
-    const eventSlug = activity.event_slug || activity.market?.event_slug || '';
-    const title = activity.market?.question || activity.title || '';
-    return [slug, eventSlug, title].some((text) => text.length > 0 && CS2_SLUG_RE.test(text));
+    return activityTexts(activity).some((text) => CS2_SLUG_RE.test(text));
+}
+
+/** True when the activity is any esports market trade (CS2, LoL, Dota, Valorant, and the rest). */
+export function isEsportsTrade(activity: UserActivity): boolean {
+    const type = (activity.type || 'trade').toLowerCase();
+    if (type && type !== 'trade') return false;
+    return activityTexts(activity).some(
+        (text) => CS2_SLUG_RE.test(text) || ESPORTS_SLUG_RE.test(text)
+    );
 }
 
 export function isProfileTrade(activity: UserActivity, profile: PipelineProfile): boolean {
-    return profile === 'cs2' ? isCs2Trade(activity) : isCrypto5mTrade(activity);
+    return profile === 'cs2' ? isEsportsTrade(activity) : isCrypto5mTrade(activity);
 }
 
 export function activityUtcDay(isoOrMs: string | number | undefined): string | null {
@@ -219,7 +240,7 @@ export type GateResult = {
 };
 
 /**
- * CS2 inclusion: at least one Counter-Strike trade at/above the minimum
+ * Esports inclusion: at least one esports trade at/above the minimum
  * position, and no buying both outcomes in the same market.
  * Crypto-style ROI / win-rate / trades-per-day gates are not applied here.
  */
@@ -230,7 +251,7 @@ export function evaluateCs2Activity(input: {
 }): GateResult {
     const reasons: string[] = [];
     if (input.tradeCount < 1) {
-        reasons.push(`no_cs2_trades_above_${input.minPositionUsd}_usd`);
+        reasons.push(`no_esports_trades_above_${input.minPositionUsd}_usd`);
     }
     if (input.betsBothSides) reasons.push('bets_both_sides');
     return { pass: reasons.length === 0, reasons };

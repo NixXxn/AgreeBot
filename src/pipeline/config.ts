@@ -41,7 +41,7 @@ const defaultActivityDays = PROFILE === 'cs2' ? 30 : 7;
 /**
  * Pipeline-only env — does NOT import bot `ENV` (avoids wallet validation + bot coupling).
  *
- * Main defaults to CS2 esports (Gamma tag 100780) with a $30 minimum position size.
+ * Main defaults to all esports (Gamma tag 64) with a $30 minimum position size.
  * Set TRADER_PIPELINE_PROFILE=crypto_5m for the crypto up/down 5m pipeline.
  */
 export const PIPELINE = {
@@ -114,13 +114,17 @@ export const PIPELINE = {
     INTERVAL: '5m' as const,
     GRAVIA_BASE: 'https://data.gravia.trade',
 
-    /** Polymarket Gamma — used to discover live CS2 / esports condition IDs. */
+    /** Polymarket Gamma — used to discover live esports condition IDs. */
     GAMMA_API_BASE: stripQuotes(
         process.env.GAMMA_API_BASE || 'https://gamma-api.polymarket.com'
     ).replace(/\/$/, ''),
-    /** Primary CS2 sport tag on Gamma (`/sports` → cs2 → tags[0].id). */
+    /** Parent esports tag on Gamma (`/sports` → tags includes 64, label Esports). */
+    ESPORTS_GAMMA_TAG_ID: int(process.env.TRADER_PIPELINE_ESPORTS_TAG_ID, 64),
+    /** Cap on live esports condition IDs loaded for seeding and evaluation. */
+    ESPORTS_MAX_MARKETS: int(process.env.TRADER_PIPELINE_ESPORTS_MAX_MARKETS, 2000),
+    /** Kept so an older CS2-only tag override still resolves. Discovery uses the esports tag. */
     CS2_GAMMA_TAG_ID: int(process.env.TRADER_PIPELINE_CS2_TAG_ID, 100780),
-    /** Max concurrent CS2 condition IDs to track on the discovery WS. */
+    /** Max condition IDs on the discovery WebSocket at once. The window rotates through all esports. */
     CS2_MAX_MARKETS: int(process.env.TRADER_PIPELINE_CS2_MAX_MARKETS, 200),
     /** Condition IDs per Polymarket trades request (API max is 20). */
     CS2_SEED_BATCH: int(process.env.TRADER_PIPELINE_CS2_SEED_BATCH, 20),

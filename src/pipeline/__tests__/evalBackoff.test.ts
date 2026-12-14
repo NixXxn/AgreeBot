@@ -2,6 +2,7 @@ import {
     failureBackoffMs,
     failureSignature,
     isEvaluationDue,
+    isStaleEsportsGate,
     nextFailureState,
 } from '../evalBackoff';
 
@@ -47,6 +48,21 @@ describe('eval backoff', () => {
                 evaluatedAt: new Date(now - 60_000),
                 pass: false,
                 nextEvalAt: new Date(now - 1),
+                now,
+                passCacheMs: 6 * 60 * 60 * 1000,
+            })
+        ).toBe(true);
+    });
+
+    it('reopens wallets rejected only by the old CS2 gate', () => {
+        expect(isStaleEsportsGate('no_cs2_trades_above_30_usd')).toBe(true);
+        expect(isStaleEsportsGate('bets_both_sides')).toBe(false);
+        expect(
+            isEvaluationDue({
+                evaluatedAt: new Date(now - 60_000),
+                pass: false,
+                nextEvalAt: new Date(now + 86_400_000),
+                failSignature: 'no_cs2_trades_above_30_usd',
                 now,
                 passCacheMs: 6 * 60 * 60 * 1000,
             })

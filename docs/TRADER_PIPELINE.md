@@ -1,11 +1,11 @@
-# CS2 esports trader pipeline
+# Esports trader pipeline
 
-Keeps a live **top-50** list of successful Polymarket **Counter-Strike 2 / esports** traders using the [Gravia Data API](https://docs.gravia.trade/) for discovery/evaluation and [Polymarket Gamma](https://gamma-api.polymarket.com) for live CS2 market IDs.
+Keeps a live **top-50** list of successful Polymarket **esports** traders (CS2, LoL, Dota 2, Valorant, and the other titles on Gamma tag 64) using the [Gravia Data API](https://docs.gravia.trade/) for evaluation and [Polymarket Gamma](https://gamma-api.polymarket.com) for live market IDs.
 
 Main defaults:
 
-- Profile `cs2` (`TRADER_PIPELINE_PROFILE=cs2`)
-- Only CS2 / Counter-Strike activity counts
+- Profile `cs2` (`TRADER_PIPELINE_PROFILE=cs2`) — this profile is all esports, not Counter-Strike only
+- Any esports trade counts, including markets whose slug does not name the game when the condition id is on the esports tag
 - Minimum position size **$30** (`TRADER_PIPELINE_MIN_POSITION_USD=30`)
 
 Set `TRADER_PIPELINE_PROFILE=crypto_5m` only if you want the crypto up/down 5m pipeline instead.
@@ -24,10 +24,10 @@ Set `TRADER_PIPELINE_PROFILE=crypto_5m` only if you want the crypto up/down 5m p
 
 ## How it works
 
-1. **Discover** — Gamma tag `100780` (CS2) → current market condition IDs; Gravia transaction WebSocket filtered to those IDs (refreshed ~90s). Each refresh also reads recent Polymarket trades of at least $30 on a rotating batch of those markets and adds those wallets. Wallets that keep failing the same gates back off (15m, 1h, 6h, 24h, then 7d) instead of being rechecked every cycle.
+1. **Discover** — Gamma tag `64` (Esports) → live condition IDs. The WebSocket watches a rotating window of those markets (refreshed ~90s). Each refresh also reads recent Polymarket trades of at least $30 on the next batch of esports markets and adds those wallets. Wallets that keep failing the same gates back off (15m, 1h, 6h, 24h, then 7d) instead of being rechecked every cycle.
 2. **Evaluate** (REST, rate-limited ≤60/min by default):
-   - 30d category metrics → prefer CS2 / esports PnL, ROI, win rate, volume
-   - Recent activities → only CS2 trades with notional ≥ `$MIN_POSITION_USD` for cadence / both-sides checks
+   - 30d category metrics → prefer esports PnL, ROI, win rate, volume
+   - Recent activities → esports trades with notional ≥ `$MIN_POSITION_USD` for cadence / both-sides checks
 3. **Maintain** — keep wallets that pass gates; rank by score; write top 50.
 4. **Apply** (optional) — **merge** curated wallets into `runtime_settings.values.USER_ADDRESSES` (never wipe your manual list), sync Gravia webhook wallet filter, `POST` bot `/runtime/reload`.
 
@@ -35,7 +35,7 @@ Set `TRADER_PIPELINE_PROFILE=crypto_5m` only if you want the crypto up/down 5m p
 
 ### Inclusion gates (CS2 profile)
 
-- At least one Counter-Strike 2 trade in the lookback window with **position size ≥ $30**
+- At least one esports trade in the lookback window with **position size ≥ $30**
 - Does **not** BUY both outcomes in the same market
 
 ROI, win rate, and trades-per-day are recorded for ranking when Gravia has a sports or esports category. They do not block inclusion. Those gates still apply when `TRADER_PIPELINE_PROFILE=crypto_5m`.
@@ -87,10 +87,10 @@ Prefer **Docker Compose** build pack with this repo’s `docker-compose.yml` so 
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `TRADER_PIPELINE_PROFILE` | `cs2` | `cs2` or `crypto_5m` |
+| `TRADER_PIPELINE_PROFILE` | `cs2` | `cs2` (all esports) or `crypto_5m` |
 | `TRADER_PIPELINE_MIN_POSITION_USD` | `30` | Ignore smaller fills when scoring activity |
-| `TRADER_PIPELINE_ACTIVITY_DAYS` | `30` (CS2) | Lookback for qualifying CS2 trades |
-| `TRADER_PIPELINE_CS2_TAG_ID` | `100780` | Gamma primary CS2 sport tag |
+| `TRADER_PIPELINE_ACTIVITY_DAYS` | `30` | Lookback for qualifying esports trades |
+| `TRADER_PIPELINE_ESPORTS_TAG_ID` | `64` | Gamma Esports tag |
 | `TRADER_PIPELINE_ENABLED` | `true` | Master switch |
 | `TRADER_PIPELINE_AUTO_APPLY` | `true` | Merge into bot trader list |
 | `PIPELINE_HEALTH_PORT` | `3002` | Compose publishes this |

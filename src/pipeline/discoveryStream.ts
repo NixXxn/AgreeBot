@@ -1,7 +1,7 @@
 import WebSocket from 'ws';
 import { PIPELINE } from './config';
 import { getCurrentCryptoMarket, type CurrentMarket } from './graviaClient';
-import { fetchCs2Markets } from './gammaMarkets';
+import { fetchEsportsMarkets, rotateSlice, type GammaMarketRef } from './gammaMarkets';
 import { fetchMarketTradeWallets } from './marketTraders';
 import { CandidateTrader } from './models';
 
@@ -48,6 +48,9 @@ export class DiscoveryStream {
     private flushTimer: NodeJS.Timeout | null = null;
     private lastMarketLog = '';
     private seedCursor = 0;
+    private watchCursor = 0;
+    /** Full esports universe used for seeding. The WebSocket only watches a rotating window. */
+    private esportsMarkets: GammaMarketRef[] = [];
 
     readonly stats: DiscoveryStats = {
         connected: false,
@@ -153,7 +156,7 @@ export class DiscoveryStream {
     private async refreshMarkets(): Promise<void> {
         const next =
             PIPELINE.PROFILE === 'cs2'
-                ? await this.refreshCs2Markets()
+                ? await this.refreshEsportsMarkets()
                 : await this.refreshCryptoMarkets();
 
         this.markets = next;
@@ -167,21 +170,23 @@ export class DiscoveryStream {
             });
         }
         const line =
-            `[pipeline] tracking ${next.size} ${PIPELINE.PROFILE} markets` +
-            (PIPELINE.PROFILE === 'cs2'
-                ? ` (Gamma tag ${PIPELINE.CS2_GAMMA_TAG_ID})`
-                : `: ${[...next.values()].map((m) => m.label).join(',')}`);
+            PIPELINE.PROFILE === 'cs2'
+                ? `[pipeline] tracking ${next.size}/${this.esportsMarkets.length} esports markets (Gamma tag ${PIPELINE.ESPORTS_GAMMA_TAG_ID})`
+                : `[pipeline] tracking ${next.size} crypto markets: ${[...next.values()].map((m) => m.label).join(',')}`;
         if (line !== this.lastMarketLog) {
             this.lastMarketLog = line;
             console.log(line);
         }
     }
 
-    private async refreshCs2Markets(): Promise<Map<string, TrackedMarket>> {
+    private async refreshEsportsMarkets(): Promise<Map<string, TrackedMarket>> {
         const next = new Map<string, TrackedMarket>();
         try {
-            const markets = await fetchCs2Markets();
-            for (const m of markets) {
+            const markets = await fetchEsportsMarkets();
+            this.esportsMarkets = markets;
+            const window = rotateSlice(markets, this.watchCursor, PIPELINE.CS2_MAX_MARKETS);
+            this.watchCursor = window.nextCursor;
+            for (const m of window.items) {
                 next.set(m.conditionId, {
                     condition_id: m.conditionId,
                     slug: m.slug,
@@ -218,9 +223,9 @@ export class DiscoveryStream {
         return next;
     }
 
-    /** Rotate through live CS2 markets and remember wallets with a ≥ min-position fill. */
+    /** Rotate through every live esports market and remember wallets with a ≥ min-position fill. */
     private async seedRecentTraders(): Promise<void> {
-        const ids = [...this.markets.keys()];
+        const ids = this.esportsMarkets.map((m) => m.conditionId);
         if (ids.length === 0) return;
         const batchSize = Math.min(Math.max(PIPELINE.CS2_SEED_BATCH, 1), 20);
         const batch: string[] = [];
@@ -248,7 +253,7 @@ export class DiscoveryStream {
         );
         this.stats.candidatesTouched += wallets.length;
         console.log(
-            `[pipeline] seeded ${wallets.length} CS2 wallets from ${batch.length} markets (≥$${PIPELINE.MIN_POSITION_USD})`
+            `[pipeline] seeded ${wallets.length} esports wallets from ${batch.length} markets (≥$${PIPELINE.MIN_POSITION_USD})`
         );
     }
 

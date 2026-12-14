@@ -5,6 +5,7 @@ import {
     evaluateGates,
     isCrypto5mTrade,
     isCs2Trade,
+    isEsportsTrade,
     measureActivityCadence,
     meetsMinPosition,
 } from '../filters';
@@ -53,6 +54,15 @@ describe('pipeline filters', () => {
                 slug: 'btc-updown-5m-1',
             })
         ).toBe(false);
+        expect(isEsportsTrade({ type: 'trade', slug: 'lol-t1-geng-2026-03-23' })).toBe(true);
+        expect(isEsportsTrade({ type: 'trade', slug: 'dota2-liquid-spirit-2026-03-23' })).toBe(
+            true
+        );
+        expect(isEsportsTrade({ type: 'trade', slug: 'val-sen-nrg-2026-03-23' })).toBe(true);
+        expect(isEsportsTrade({ type: 'trade', slug: 'will-faze-win-a-tier-1-event-in-2026' })).toBe(
+            false
+        );
+        expect(isEsportsTrade({ type: 'trade', slug: 'value-of-bitcoin' })).toBe(false);
     });
 
     it('enforces min position size', () => {
@@ -214,6 +224,6 @@ describe('pipeline filters', () => {
         expect(both.reasons).toContain('bets_both_sides');
         expect(
             evaluateCs2Activity({ tradeCount: 0, betsBothSides: false, minPositionUsd: 30 }).reasons
-        ).toContain('no_cs2_trades_above_30_usd');
+        ).toContain('no_esports_trades_above_30_usd');
     });
 });

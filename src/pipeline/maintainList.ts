@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { PIPELINE } from './config';
 import { syncGraviaWalletFilter } from './graviaClient';
-import { fetchCs2Markets } from './gammaMarkets';
+import { fetchEsportsMarkets } from './gammaMarkets';
 import { evaluateTrader } from './evaluateTrader';
 import { isEvaluationDue, nextFailureState } from './evalBackoff';
 import { mergeTraderLists, parseAddressList } from './mergeTraders';
@@ -39,6 +39,7 @@ function isDue(doc: QueueCandidate | undefined, now: number): boolean {
         evaluatedAt: doc.lastEvaluation?.evaluatedAt,
         pass: doc.lastEvaluation?.pass,
         nextEvalAt: doc.nextEvalAt,
+        failSignature: doc.failSignature,
         now,
         passCacheMs: PIPELINE.EVAL_CACHE_MS,
     });
@@ -56,7 +57,11 @@ export async function selectEvaluationQueue(): Promise<string[]> {
 
     const nowDate = new Date(now);
     const dueFilter = {
-        $or: [{ nextEvalAt: null }, { nextEvalAt: { $lte: nowDate } }],
+        $or: [
+            { nextEvalAt: null },
+            { nextEvalAt: { $lte: nowDate } },
+            { failSignature: { $regex: 'no_cs2_trades_above_' } },
+        ],
     };
     const recent = (await CandidateTrader.find(dueFilter)
         .sort({ lastSeenAt: -1 })
@@ -128,14 +133,14 @@ export async function runEvaluationCycle(): Promise<EvalCycleStats> {
         priorDocs.map((doc) => [doc.address.toLowerCase(), doc])
     );
 
-    let cs2ConditionIds: Set<string> | undefined;
+    let esportsConditionIds: Set<string> | undefined;
     if (PIPELINE.PROFILE === 'cs2' && queue.length > 0) {
         try {
-            const markets = await fetchCs2Markets();
-            cs2ConditionIds = new Set(markets.map((m) => m.conditionId.toLowerCase()));
+            const markets = await fetchEsportsMarkets();
+            esportsConditionIds = new Set(markets.map((m) => m.conditionId.toLowerCase()));
         } catch (error) {
             console.warn(
-                '[pipeline] CS2 market list unavailable for eval:',
+                '[pipeline] esports market list unavailable for eval:',
                 error instanceof Error ? error.message : error
             );
         }
@@ -145,7 +150,7 @@ export async function runEvaluationCycle(): Promise<EvalCycleStats> {
 
     for (const address of queue) {
         try {
-            const snapshot = await evaluateTrader(address, { cs2ConditionIds });
+            const snapshot = await evaluateTrader(address, { esportsConditionIds });
             stats.evaluated += 1;
             if (snapshot.pass) stats.passed += 1;
             else {

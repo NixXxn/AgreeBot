@@ -326,13 +326,15 @@ export function pickCryptoCategory(categories: CategoryMetric[]): CategoryMetric
     return prefer || null;
 }
 
-/** Prefer CS2 / Counter-Strike, then esports, then any sports category (for ranking only). */
+/** Prefer an esports category, then a specific title, then any sports category (for ranking only). */
 export function pickCs2Category(categories: CategoryMetric[]): CategoryMetric | null {
     const flat = flattenCategories(categories);
     const text = (c: CategoryMetric) => `${c.slug} ${c.label}`;
     return (
-        flat.find((c) => /cs2|counter.?strike|csgo|\bcs[\s:_-]?2\b/i.test(text(c))) ||
         flat.find((c) => /esport/i.test(text(c))) ||
+        flat.find((c) =>
+            /cs2|counter.?strike|csgo|dota|valorant|league of legends|\blol\b/i.test(text(c))
+        ) ||
         flat.find((c) => /(^|\.)sports?($|\.)/i.test(c.slug) || /^sports?$/i.test(c.label)) ||
         null
     );

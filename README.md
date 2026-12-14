@@ -144,7 +144,7 @@ curl http://localhost:3000/health
 curl http://localhost:3002/health   # CS2 trader pipeline
 ```
 
-Compose runs `bot` + `mongodb` + `pipeline` (CS2 esports discovery, min $30 position). See **[Trader Pipeline →](./docs/TRADER_PIPELINE.md)**.
+Compose runs `bot` + `mongodb` + `pipeline` (esports discovery, min $30 position). See **[Trader Pipeline →](./docs/TRADER_PIPELINE.md)**.
 
 📖 **[Coolify Guide →](./docs/COOLIFY.md)** · **[Consensus Guide →](./docs/CONSENSUS_GUIDE.md)** · **[Docker Guide →](./docs/DOCKER.md)**
 

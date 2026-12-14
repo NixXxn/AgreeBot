@@ -10,29 +10,29 @@ import {
     evaluateCs2Activity,
     evaluateGates,
     computeRoi,
-    isCs2Trade,
+    isEsportsTrade,
     measureActivityCadence,
 } from './filters';
 import type { EvaluationSnapshot } from './models';
 
 export async function evaluateTrader(
     address: string,
-    ctx: { cs2ConditionIds?: ReadonlySet<string> } = {}
+    ctx: { esportsConditionIds?: ReadonlySet<string> } = {}
 ): Promise<EvaluationSnapshot> {
     if (PIPELINE.PROFILE === 'cs2') {
-        return evaluateCs2Trader(address, ctx.cs2ConditionIds);
+        return evaluateCs2Trader(address, ctx.esportsConditionIds);
     }
     return evaluateCryptoTrader(address);
 }
 
 /**
- * CS2 list membership is activity, not the crypto 5m scorecard.
- * A wallet qualifies with ≥1 Counter-Strike trade at or above MIN_POSITION_USD
+ * Esports list membership is activity, not the crypto 5m scorecard.
+ * A wallet qualifies with ≥1 esports trade at or above MIN_POSITION_USD
  * in the lookback window, and without buying both outcomes of one market.
  */
 async function evaluateCs2Trader(
     address: string,
-    cs2ConditionIds?: ReadonlySet<string>
+    esportsConditionIds?: ReadonlySet<string>
 ): Promise<EvaluationSnapshot> {
     const wallet = address.toLowerCase();
     const metrics = await getUserCategoryMetrics(wallet, '30d');
@@ -54,14 +54,14 @@ async function evaluateCs2Trader(
     });
 
     const isTrade = (activity: UserActivity): boolean => {
-        if (isCs2Trade(activity)) return true;
-        if (!cs2ConditionIds || cs2ConditionIds.size === 0) return false;
+        if (isEsportsTrade(activity)) return true;
+        if (!esportsConditionIds || esportsConditionIds.size === 0) return false;
         const conditionId = (
             activity.condition_id ||
             activity.market?.condition_id ||
             ''
         ).toLowerCase();
-        return conditionId.length > 0 && cs2ConditionIds.has(conditionId);
+        return conditionId.length > 0 && esportsConditionIds.has(conditionId);
     };
 
     const filterOpts = {
