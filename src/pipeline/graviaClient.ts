@@ -203,6 +203,68 @@ export async function collectUserActivities(
     return out;
 }
 
+/** Filters that belong on `trader_new_trade`. A PUT replaces the whole filters object. */
+const TRADER_WEBHOOK_FILTER_KEYS = [
+    'condition_ids',
+    'event_slugs',
+    'trade_types',
+    'min_usd_value',
+    'min_price',
+    'max_price',
+    'exclude_shortterm_markets',
+] as const;
+
+export type GraviaWebhookConfig = {
+    id?: string;
+    event?: string;
+    status?: string;
+    filters?: Record<string, unknown>;
+};
+
+export type WebhookWalletSyncPlan =
+    | { action: 'skip'; message: string }
+    | { action: 'update'; filters: Record<string, unknown>; message: string };
+
+/**
+ * Wallet lists apply only to `trader_new_trade`. Replacing filters on `close_to_bond`
+ * drops `min_price` / `max_price` and Gravia rejects the update.
+ */
+export function planWebhookWalletSync(
+    subscription: GraviaWebhookConfig | null,
+    walletAddresses: string[]
+): WebhookWalletSyncPlan {
+    if (!subscription?.event) {
+        return { action: 'skip', message: 'Gravia subscription not found — skip wallet sync' };
+    }
+    if (subscription.event !== 'trader_new_trade') {
+        const status = subscription.status ? `, status ${subscription.status}` : '';
+        return {
+            action: 'skip',
+            message:
+                `Gravia subscription is ${subscription.event}${status} — wallet filter applies only to trader_new_trade; left unchanged`,
+        };
+    }
+
+    const filters: Record<string, unknown> = { wallet_addresses: walletAddresses };
+    const existing = subscription.filters || {};
+    for (const key of TRADER_WEBHOOK_FILTER_KEYS) {
+        if (existing[key] != null) filters[key] = existing[key];
+    }
+    return {
+        action: 'update',
+        filters,
+        message: `Gravia subscription synced (${walletAddresses.length} wallets)`,
+    };
+}
+
+function unwrapWebhook(body: unknown): GraviaWebhookConfig | null {
+    if (!body || typeof body !== 'object') return null;
+    const record = body as { data?: GraviaWebhookConfig };
+    const data = record.data && typeof record.data === 'object' ? record.data : (body as GraviaWebhookConfig);
+    if (!data.event && !data.id) return null;
+    return data;
+}
+
 export async function syncGraviaWalletFilter(wallets: string[]): Promise<{
     ok: boolean;
     message: string;
@@ -219,33 +281,20 @@ export async function syncGraviaWalletFilter(wallets: string[]): Promise<{
         .filter((w) => /^0x[a-f0-9]{40}$/.test(w))
         .slice(0, 500);
 
-    const path = PIPELINE.GRAVIA_WEBHOOK_PATH.startsWith('/')
-        ? PIPELINE.GRAVIA_WEBHOOK_PATH
-        : `/${PIPELINE.GRAVIA_WEBHOOK_PATH}`;
-    const url = `${PIPELINE.GRAVIA_PUBLIC_BASE_URL}${path}`;
-
-    const payload: Record<string, unknown> = {
-        url,
-        status: 'active',
-        description:
-            PIPELINE.PROFILE === 'cs2'
-                ? 'AgreeBot curated CS2 esports traders'
-                : 'AgreeBot curated crypto-5m traders',
-        filters: { wallet_addresses },
-    };
-    if (PIPELINE.GRAVIA_SIGNING_SECRET) {
-        payload.secret = PIPELINE.GRAVIA_SIGNING_SECRET;
-    }
-
     try {
+        const current = unwrapWebhook(
+            await graviaFetch<unknown>(`/v1/webhooks/${PIPELINE.GRAVIA_SUBSCRIPTION_ID}`)
+        );
+        const plan = planWebhookWalletSync(current, wallet_addresses);
+        if (plan.action === 'skip') {
+            return { ok: true, message: plan.message };
+        }
+
         await graviaFetch(`/v1/webhooks/${PIPELINE.GRAVIA_SUBSCRIPTION_ID}`, {
             method: 'PUT',
-            body: JSON.stringify(payload),
+            body: JSON.stringify({ filters: plan.filters }),
         });
-        return {
-            ok: true,
-            message: `Gravia subscription synced (${wallet_addresses.length} wallets)`,
-        };
+        return { ok: true, message: plan.message };
     } catch (error) {
         return {
             ok: false,
