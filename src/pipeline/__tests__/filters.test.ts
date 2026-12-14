@@ -43,6 +43,13 @@ describe('pipeline filters', () => {
         expect(
             isCs2Trade({
                 type: 'trade',
+                slug: 'will-faze-win-a-tier-1-event-in-2026',
+                event_slug: 'counter-strike-2026',
+            })
+        ).toBe(true);
+        expect(
+            isCs2Trade({
+                type: 'trade',
                 slug: 'btc-updown-5m-1',
             })
         ).toBe(false);

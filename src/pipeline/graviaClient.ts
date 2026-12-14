@@ -56,9 +56,11 @@ export type UserActivity = {
     condition_id?: string;
     slug?: string;
     title?: string;
+    event_slug?: string;
     market?: {
         condition_id?: string;
         slug?: string;
+        event_slug?: string;
         outcomes?: string[];
         question?: string;
     };

@@ -24,7 +24,7 @@ Set `TRADER_PIPELINE_PROFILE=crypto_5m` only if you want the crypto up/down 5m p
 
 ## How it works
 
-1. **Discover** — Gamma tag `100780` (CS2) → current market condition IDs; Gravia transaction WebSocket filtered to those IDs (refreshed ~90s).
+1. **Discover** — Gamma tag `100780` (CS2) → current market condition IDs; Gravia transaction WebSocket filtered to those IDs (refreshed ~90s). Each refresh also reads recent Polymarket trades of at least $30 on a rotating batch of those markets and adds those wallets. Wallets that keep failing the same gates back off (15m, 1h, 6h, 24h, then 7d) instead of being rechecked every cycle.
 2. **Evaluate** (REST, rate-limited ≤60/min by default):
    - 30d category metrics → prefer CS2 / esports PnL, ROI, win rate, volume
    - Recent activities → only CS2 trades with notional ≥ `$MIN_POSITION_USD` for cadence / both-sides checks
@@ -89,6 +89,7 @@ Prefer **Docker Compose** build pack with this repo’s `docker-compose.yml` so 
 | --- | --- | --- |
 | `TRADER_PIPELINE_PROFILE` | `cs2` | `cs2` or `crypto_5m` |
 | `TRADER_PIPELINE_MIN_POSITION_USD` | `30` | Ignore smaller fills when scoring activity |
+| `TRADER_PIPELINE_ACTIVITY_DAYS` | `30` (CS2) | Lookback for qualifying CS2 trades |
 | `TRADER_PIPELINE_CS2_TAG_ID` | `100780` | Gamma primary CS2 sport tag |
 | `TRADER_PIPELINE_ENABLED` | `true` | Master switch |
 | `TRADER_PIPELINE_AUTO_APPLY` | `true` | Merge into bot trader list |

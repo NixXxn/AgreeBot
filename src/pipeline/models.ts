@@ -24,6 +24,11 @@ export interface CandidateTraderDocument extends Document {
     lastSeenAt: Date;
     discoveryTradeCount: number;
     lastEvaluation?: EvaluationSnapshot;
+    /** Consecutive evaluations that failed for the same reason set. */
+    failStreak: number;
+    failSignature: string;
+    /** Do not REST-evaluate this wallet before this time. */
+    nextEvalAt?: Date;
     updatedAt: Date;
 }
 
@@ -54,12 +59,16 @@ const candidateSchema = new Schema(
         lastSeenAt: { type: Date, required: true },
         discoveryTradeCount: { type: Number, default: 0 },
         lastEvaluation: { type: evaluationSchema, required: false },
+        failStreak: { type: Number, default: 0 },
+        failSignature: { type: String, default: '' },
+        nextEvalAt: { type: Date },
         updatedAt: { type: Date, default: Date.now },
     },
     { collection: 'pipeline_candidates' }
 );
 
 candidateSchema.index({ lastSeenAt: -1 });
+candidateSchema.index({ nextEvalAt: 1, lastSeenAt: -1 });
 candidateSchema.index({ 'lastEvaluation.pass': 1, 'lastEvaluation.score': -1 });
 
 export const CandidateTrader =

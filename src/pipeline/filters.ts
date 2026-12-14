@@ -84,9 +84,9 @@ export function isCs2Trade(activity: UserActivity): boolean {
     const type = (activity.type || 'trade').toLowerCase();
     if (type && type !== 'trade') return false;
     const slug = activitySlug(activity);
-    if (CS2_SLUG_RE.test(slug)) return true;
+    const eventSlug = activity.event_slug || activity.market?.event_slug || '';
     const title = activity.market?.question || activity.title || '';
-    return CS2_SLUG_RE.test(title);
+    return [slug, eventSlug, title].some((text) => text.length > 0 && CS2_SLUG_RE.test(text));
 }
 
 export function isProfileTrade(activity: UserActivity, profile: PipelineProfile): boolean {

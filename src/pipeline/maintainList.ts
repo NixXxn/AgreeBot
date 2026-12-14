@@ -3,6 +3,7 @@ import { PIPELINE } from './config';
 import { syncGraviaWalletFilter } from './graviaClient';
 import { fetchCs2Markets } from './gammaMarkets';
 import { evaluateTrader } from './evaluateTrader';
+import { isEvaluationDue, nextFailureState } from './evalBackoff';
 import { mergeTraderLists, parseAddressList } from './mergeTraders';
 import {
     CandidateTrader,
@@ -24,15 +25,23 @@ export type EvalCycleStats = {
     errors: number;
 };
 
-function needsRefresh(
-    evaluation: { evaluatedAt?: Date; pass?: boolean } | undefined,
-    now: number
-): boolean {
-    if (!evaluation?.evaluatedAt) return true;
-    // Failures are cheap to retry and usually mean the gates or category match changed.
-    if (evaluation.pass === false) return true;
-    const evaluatedAt = new Date(evaluation.evaluatedAt).getTime();
-    return now - evaluatedAt >= PIPELINE.EVAL_CACHE_MS;
+type QueueCandidate = {
+    address: string;
+    lastEvaluation?: { evaluatedAt?: Date; pass?: boolean };
+    nextEvalAt?: Date;
+    failStreak?: number;
+    failSignature?: string;
+};
+
+function isDue(doc: QueueCandidate | undefined, now: number): boolean {
+    if (!doc) return true;
+    return isEvaluationDue({
+        evaluatedAt: doc.lastEvaluation?.evaluatedAt,
+        pass: doc.lastEvaluation?.pass,
+        nextEvalAt: doc.nextEvalAt,
+        now,
+        passCacheMs: PIPELINE.EVAL_CACHE_MS,
+    });
 }
 
 /**
@@ -45,49 +54,46 @@ export async function selectEvaluationQueue(): Promise<string[]> {
         .exec()) as { addresses?: string[] } | null;
     const curatedAddresses = (curated?.addresses || []).map((a: string) => a.toLowerCase());
 
-    const recent = (await CandidateTrader.find({})
+    const nowDate = new Date(now);
+    const dueFilter = {
+        $or: [{ nextEvalAt: null }, { nextEvalAt: { $lte: nowDate } }],
+    };
+    const recent = (await CandidateTrader.find(dueFilter)
         .sort({ lastSeenAt: -1 })
         .limit(PIPELINE.MAX_EVAL_PER_CYCLE * 2)
+        .select('address lastEvaluation nextEvalAt failStreak failSignature')
         .lean()
-        .exec()) as unknown as Array<{
-        address: string;
-        lastEvaluation?: { evaluatedAt?: Date; pass?: boolean };
-    }>;
+        .exec()) as unknown as QueueCandidate[];
+
+    const curatedDocs = (
+        curatedAddresses.length
+            ? await CandidateTrader.find({ address: { $in: curatedAddresses } })
+                  .select('address lastEvaluation nextEvalAt failStreak failSignature')
+                  .lean()
+                  .exec()
+            : []
+    ) as unknown as QueueCandidate[];
+
+    const byAddress = new Map<string, QueueCandidate>();
+    for (const doc of [...curatedDocs, ...recent]) {
+        byAddress.set(doc.address.toLowerCase(), doc);
+    }
 
     const queue: string[] = [];
     const seen = new Set<string>();
 
-    const maybeAdd = (
-        address: string,
-        evaluation?: { evaluatedAt?: Date; pass?: boolean },
-        force = false
-    ) => {
+    const maybeAdd = (address: string) => {
         const a = address.toLowerCase();
-        if (seen.has(a)) return;
-        if (!force && !needsRefresh(evaluation, now)) return;
+        if (seen.has(a) || queue.length >= PIPELINE.MAX_EVAL_PER_CYCLE) return;
+        if (!isDue(byAddress.get(a), now)) return;
         seen.add(a);
         queue.push(a);
     };
 
-    for (const addr of curatedAddresses) {
-        const doc = recent.find((r) => r.address === addr);
-        maybeAdd(addr, doc?.lastEvaluation);
-    }
+    for (const addr of curatedAddresses) maybeAdd(addr);
+    for (const doc of recent) maybeAdd(doc.address);
 
-    for (const doc of recent) {
-        if (queue.length >= PIPELINE.MAX_EVAL_PER_CYCLE) break;
-        maybeAdd(doc.address, doc.lastEvaluation);
-    }
-
-    // Keep curated wallets on the radar even when discovery is quiet
-    if (queue.length < Math.min(10, curatedAddresses.length)) {
-        for (const addr of curatedAddresses) {
-            if (queue.length >= PIPELINE.MAX_EVAL_PER_CYCLE) break;
-            maybeAdd(addr, undefined, true);
-        }
-    }
-
-    return queue.slice(0, PIPELINE.MAX_EVAL_PER_CYCLE);
+    return queue;
 }
 
 export async function runEvaluationCycle(): Promise<EvalCycleStats> {
@@ -101,7 +107,26 @@ export async function runEvaluationCycle(): Promise<EvalCycleStats> {
     };
 
     const queue = await selectEvaluationQueue();
-    console.log(`[pipeline] evaluating ${queue.length} wallets`);
+    const backedOff = await CandidateTrader.countDocuments({
+        nextEvalAt: { $gt: new Date() },
+        'lastEvaluation.pass': false,
+    }).exec();
+    console.log(
+        `[pipeline] evaluating ${queue.length} wallets` +
+            (backedOff > 0 ? ` (${backedOff} backed off)` : '')
+    );
+
+    const priorDocs = (
+        queue.length
+            ? await CandidateTrader.find({ address: { $in: queue } })
+                  .select('address failStreak failSignature')
+                  .lean()
+                  .exec()
+            : []
+    ) as unknown as Array<{ address: string; failStreak?: number; failSignature?: string }>;
+    const priorByAddress = new Map(
+        priorDocs.map((doc) => [doc.address.toLowerCase(), doc])
+    );
 
     let cs2ConditionIds: Set<string> | undefined;
     if (PIPELINE.PROFILE === 'cs2' && queue.length > 0) {
@@ -130,12 +155,23 @@ export async function runEvaluationCycle(): Promise<EvalCycleStats> {
                 }
             }
 
+            const evaluatedAt = snapshot.evaluatedAt;
+            const failure = snapshot.pass
+                ? null
+                : nextFailureState(priorByAddress.get(address), snapshot.reasons);
+            const nextEvalAt = snapshot.pass
+                ? new Date(evaluatedAt.getTime() + PIPELINE.EVAL_CACHE_MS)
+                : new Date(evaluatedAt.getTime() + (failure?.backoffMs || 0));
+
             await CandidateTrader.findOneAndUpdate(
                 { address },
                 {
                     $set: {
                         address,
                         lastEvaluation: snapshot,
+                        failStreak: snapshot.pass ? 0 : failure?.failStreak || 1,
+                        failSignature: snapshot.pass ? '' : failure?.failSignature || '',
+                        nextEvalAt,
                         updatedAt: new Date(),
                     },
                     $setOnInsert: {

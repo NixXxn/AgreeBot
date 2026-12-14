@@ -36,7 +36,7 @@ const PROFILE: PipelineProfile = rawProfile === 'crypto_5m' ? 'crypto_5m' : 'cs2
 /** CS2 esports is slower than 5m crypto — softer cadence defaults. */
 const defaultMinTradesPerDay = PROFILE === 'cs2' ? 2 : 10;
 const defaultMinActiveDays = PROFILE === 'cs2' ? 3 : 4;
-const defaultActivityDays = PROFILE === 'cs2' ? 14 : 7;
+const defaultActivityDays = PROFILE === 'cs2' ? 30 : 7;
 
 /**
  * Pipeline-only env — does NOT import bot `ENV` (avoids wallet validation + bot coupling).
@@ -122,6 +122,10 @@ export const PIPELINE = {
     CS2_GAMMA_TAG_ID: int(process.env.TRADER_PIPELINE_CS2_TAG_ID, 100780),
     /** Max concurrent CS2 condition IDs to track on the discovery WS. */
     CS2_MAX_MARKETS: int(process.env.TRADER_PIPELINE_CS2_MAX_MARKETS, 200),
+    /** Condition IDs per Polymarket trades request (API max is 20). */
+    CS2_SEED_BATCH: int(process.env.TRADER_PIPELINE_CS2_SEED_BATCH, 20),
+    /** Recent trades to read per seed request. */
+    CS2_SEED_TRADE_LIMIT: int(process.env.TRADER_PIPELINE_CS2_SEED_TRADE_LIMIT, 200),
 };
 
 export function curatedListId(): string {

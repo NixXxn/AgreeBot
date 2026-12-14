@@ -2,6 +2,7 @@ import WebSocket from 'ws';
 import { PIPELINE } from './config';
 import { getCurrentCryptoMarket, type CurrentMarket } from './graviaClient';
 import { fetchCs2Markets } from './gammaMarkets';
+import { fetchMarketTradeWallets } from './marketTraders';
 import { CandidateTrader } from './models';
 
 type TradeFrame = {
@@ -46,6 +47,7 @@ export class DiscoveryStream {
     >();
     private flushTimer: NodeJS.Timeout | null = null;
     private lastMarketLog = '';
+    private seedCursor = 0;
 
     readonly stats: DiscoveryStats = {
         connected: false,
@@ -159,6 +161,11 @@ export class DiscoveryStream {
         this.stats.profile = PIPELINE.PROFILE;
         this.stats.lastMarketRefreshAt = new Date();
         this.applyMarketFilter();
+        if (PIPELINE.PROFILE === 'cs2') {
+            this.seedRecentTraders().catch((err) => {
+                this.stats.lastError = err instanceof Error ? err.message : String(err);
+            });
+        }
         const line =
             `[pipeline] tracking ${next.size} ${PIPELINE.PROFILE} markets` +
             (PIPELINE.PROFILE === 'cs2'
@@ -209,6 +216,40 @@ export class DiscoveryStream {
             }
         }
         return next;
+    }
+
+    /** Rotate through live CS2 markets and remember wallets with a ≥ min-position fill. */
+    private async seedRecentTraders(): Promise<void> {
+        const ids = [...this.markets.keys()];
+        if (ids.length === 0) return;
+        const batchSize = Math.min(Math.max(PIPELINE.CS2_SEED_BATCH, 1), 20);
+        const batch: string[] = [];
+        for (let i = 0; i < batchSize && i < ids.length; i++) {
+            batch.push(ids[(this.seedCursor + i) % ids.length]);
+        }
+        this.seedCursor = (this.seedCursor + batch.length) % ids.length;
+
+        const wallets = await fetchMarketTradeWallets(batch, PIPELINE.MIN_POSITION_USD);
+        if (wallets.length === 0) return;
+
+        const now = new Date();
+        await CandidateTrader.bulkWrite(
+            wallets.map((address) => ({
+                updateOne: {
+                    filter: { address },
+                    update: {
+                        $set: { lastSeenAt: now, updatedAt: now },
+                        $setOnInsert: { firstSeenAt: now, address, discoveryTradeCount: 0 },
+                    },
+                    upsert: true,
+                },
+            })),
+            { ordered: false }
+        );
+        this.stats.candidatesTouched += wallets.length;
+        console.log(
+            `[pipeline] seeded ${wallets.length} CS2 wallets from ${batch.length} markets (≥$${PIPELINE.MIN_POSITION_USD})`
+        );
     }
 
     private applyMarketFilter(): void {
