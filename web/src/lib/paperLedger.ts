@@ -1,10 +1,16 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import type { Db } from 'mongodb';
 import { getDb } from './mongo';
 import { computePnL, resolveTokenPrice, type PriceInfo } from './tokenPrice';
 import type { BotTradeRow } from '@/types/trades';
 import type { CopyTrade, MyTradesResponse } from '@/types/myTrades';
 import { buildByTraderStats, summarizeCopyTrades } from '@/lib/copyTradeStats';
+import {
+  retainTrackedSignals,
+  retainTrackedSignalsByLedger,
+  UNENTERED_TRADE_LIMIT,
+} from '@/lib/signalRetention';
 
 const LEDGER_PATH = path.join(process.cwd(), '..', 'trader_reports', 'paper_ledger.jsonl');
 
@@ -124,12 +130,12 @@ export async function loadAllSignals(): Promise<LedgerSignal[]> {
   try {
     const db = await getDb();
     if (db) {
-      // No row cap — My Trades / ledger must keep full history
       fromMongo = (await db
         .collection('bot_signals')
         .find({})
         .sort({ createdAt: -1 })
         .toArray()) as unknown as LedgerSignal[];
+      await pruneUnenteredSignals(db);
     }
   } catch (error) {
     console.error('Mongo bot_signals read failed:', error);
@@ -146,9 +152,24 @@ export async function loadAllSignals(): Promise<LedgerSignal[]> {
   for (const s of fromFile) map.set(keyOf(s), s);
   for (const s of fromMongo) map.set(keyOf(s), s);
 
-  return Array.from(map.values()).sort(
-    (a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)
-  );
+  return retainTrackedSignalsByLedger(Array.from(map.values()));
+}
+
+/** Drop skipped signals beyond the list cap. Entered rows stay for statistics. */
+async function pruneUnenteredSignals(db: Db): Promise<void> {
+  for (const paper of [true, false]) {
+    const extra = await db
+      .collection('bot_signals')
+      .find({ entered: { $ne: true }, paper })
+      .sort({ createdAt: -1 })
+      .skip(UNENTERED_TRADE_LIMIT)
+      .project({ _id: 1 })
+      .toArray();
+    if (extra.length === 0) continue;
+    await db.collection('bot_signals').deleteMany({
+      _id: { $in: extra.map((doc) => doc._id) },
+    });
+  }
 }
 
 async function priceMapFor(
@@ -194,6 +215,7 @@ export async function buildBotTradeRows(
     totalPnl: number;
     paper: boolean;
     resolved: number;
+    unenteredLimit: number;
   };
 }> {
   let docs = signals ?? (await loadAllSignals());
@@ -205,14 +227,7 @@ export async function buildBotTradeRows(
     docs = docs.filter((d) => !Boolean(d.paper));
   }
 
-  docs = [...docs].sort(
-    (a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)
-  );
-
-  const limit = options?.limit;
-  if (limit !== undefined && limit > 0) {
-    docs = docs.slice(0, limit);
-  }
+  docs = retainTrackedSignals(docs, options?.limit ?? UNENTERED_TRADE_LIMIT);
 
   const prices = await priceMapFor(docs);
 
@@ -268,6 +283,7 @@ export async function buildBotTradeRows(
       totalPnl: entered.reduce((s, t) => s + (t.pnl ?? 0), 0),
       paper: options?.paperMode === true,
       resolved: entered.filter((t) => t.resolved).length,
+      unenteredLimit: options?.limit ?? UNENTERED_TRADE_LIMIT,
     },
   };
 }

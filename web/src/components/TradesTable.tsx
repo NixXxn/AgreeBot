@@ -104,6 +104,9 @@ export function TradesTable() {
                   </>
                 )}
                 {summary.entered} entered · {summary.skipped} skipped
+                {typeof summary.unenteredLimit === 'number' && (
+                  <> (latest {summary.unenteredLimit})</>
+                )}
                 {summary.entered > 0 && (
                   <>
                     {' · '}

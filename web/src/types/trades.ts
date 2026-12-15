@@ -48,6 +48,8 @@ export interface TradesResponse {
     paper: boolean;
     resolved?: number;
     limit?: number;
+    /** Skipped rows shown are capped at this many; entered rows are not capped. */
+    unenteredLimit?: number;
     pendingGroups?: number;
   };
   paperMode?: boolean;
