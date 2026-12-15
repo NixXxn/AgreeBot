@@ -26,6 +26,7 @@ import {
     isCryptoUpDownMarket,
     rememberBetEntry,
 } from './entryGuards';
+import { postOrderWithDomainFallback } from './orderSignature';
 
 const RETRY_LIMIT = ENV.RETRY_LIMIT;
 const COPY_STRATEGY_CONFIG = ENV.COPY_STRATEGY_CONFIG;
@@ -441,10 +442,16 @@ const postOrder = async (
             }
             let resp;
             try {
-                resp = await clobClient.createAndPostMarketOrder(
-                    order_arges,
-                    undefined,
-                    OrderType.FOK
+                resp = await postOrderWithDomainFallback(
+                    'FOK sell',
+                    (version) =>
+                        clobClient.createAndPostMarketOrder(
+                            order_arges,
+                            version === undefined ? undefined : { version },
+                            OrderType.FOK
+                        ),
+                    extractOrderError,
+                    (message) => Logger.warning(message)
                 );
             } catch (error) {
                 const msg = error instanceof Error ? error.message : String(error);
@@ -605,16 +612,22 @@ const postOrder = async (
                         `(held @$${oppositeHeld.avgPrice.toFixed(3)} + limit ≤ $${ENV.HEDGE_ARB_MAX_SUM})`
                 );
                 try {
-                    const resp = await clobClient.createAndPostOrder(
-                        {
-                            tokenID: trade.asset,
-                            price: limitPrice,
-                            size: sizeTokens,
-                            side: Side.BUY,
-                        },
-                        undefined,
-                        OrderType.GTC,
-                        false
+                    const resp = await postOrderWithDomainFallback(
+                        'GTC hedge',
+                        (version) =>
+                            clobClient.createAndPostOrder(
+                                {
+                                    tokenID: trade.asset,
+                                    price: limitPrice,
+                                    size: sizeTokens,
+                                    side: Side.BUY,
+                                },
+                                version === undefined ? undefined : { version },
+                                OrderType.GTC,
+                                false
+                            ),
+                        extractOrderError,
+                        (message) => Logger.warning(message)
                     );
                     if (resp.success === true) {
                         if (resp.status === 'matched') rememberBetEntry(trade.asset);
@@ -739,10 +752,16 @@ const postOrder = async (
             );
             let resp;
             try {
-                resp = await clobClient.createAndPostMarketOrder(
-                    order_arges,
-                    undefined,
-                    OrderType.FOK
+                resp = await postOrderWithDomainFallback(
+                    'FOK buy',
+                    (version) =>
+                        clobClient.createAndPostMarketOrder(
+                            order_arges,
+                            version === undefined ? undefined : { version },
+                            OrderType.FOK
+                        ),
+                    extractOrderError,
+                    (message) => Logger.warning(message)
                 );
             } catch (error) {
                 const msg = error instanceof Error ? error.message : String(error);
@@ -954,10 +973,16 @@ const postOrder = async (
             };
             let resp;
             try {
-                resp = await clobClient.createAndPostMarketOrder(
-                    order_arges,
-                    undefined,
-                    OrderType.FOK
+                resp = await postOrderWithDomainFallback(
+                    'FOK sell',
+                    (version) =>
+                        clobClient.createAndPostMarketOrder(
+                            order_arges,
+                            version === undefined ? undefined : { version },
+                            OrderType.FOK
+                        ),
+                    extractOrderError,
+                    (message) => Logger.warning(message)
                 );
             } catch (error) {
                 const msg = error instanceof Error ? error.message : String(error);

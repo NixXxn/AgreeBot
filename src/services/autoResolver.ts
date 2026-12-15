@@ -3,6 +3,7 @@ import { ethers } from 'ethers';
 import { ENV } from '../config/env';
 import { fetchUserPositions } from '../utils/polymarketData';
 import Logger from '../utils/logger';
+import { postOrderWithDomainFallback } from '../utils/orderSignature';
 
 const PROXY_WALLET = ENV.PROXY_WALLET;
 const PRIVATE_KEY = ENV.PRIVATE_KEY;
@@ -209,10 +210,16 @@ const trySellPosition = async (
         };
 
         try {
-            const resp = await clobClient.createAndPostMarketOrder(
-                orderArgs,
-                undefined,
-                OrderType.FOK
+            const resp = await postOrderWithDomainFallback(
+                'FOK resolve sell',
+                (version) =>
+                    clobClient.createAndPostMarketOrder(
+                        orderArgs,
+                        version === undefined ? undefined : { version },
+                        OrderType.FOK
+                    ),
+                extractOrderError,
+                (message) => Logger.warning(message)
             );
 
             if (resp.success === true) {
